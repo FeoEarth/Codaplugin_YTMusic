@@ -29,7 +29,8 @@ const digest = sha(Object.entries(files).map(([path, bytes]) => path + '\0' + sh
 const archive = zipSync(files, { level: 9, mtime: new Date(2020, 0, 1, 0, 0, 0) })
 const filename = id + '.codaplugin'
 const sha256 = sha(archive)
-const update = { version, url: repository + '/releases/download/v' + version + '/' + filename, sha256 }
+const raw = repository.replace('https://github.com/', 'https://raw.githubusercontent.com/')
+const update = { version, url: raw + '/v' + version + '/' + filename, sha256 }
 const index = { name: 'FeoEarth · YouTube Music', plugins: [
   { id, name, author, description: manifest.description['zh-Hans'], ...update }
 ] }

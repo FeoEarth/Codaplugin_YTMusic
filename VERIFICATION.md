@@ -6,15 +6,19 @@
 
 ## 发布文件
 
-- [插件](https://github.com/FeoEarth/Codaplugin_YTMusic/releases/download/v1.0.0/youtube-music.codaplugin)
+安装包随版本标签存放，以下下载链接直接读取标签中的文件。订阅和更新无需访问 GitHub Release 附件服务。
+
+- [插件](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.0.0/youtube-music.codaplugin)
+- [本版 index.json](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.0.0/index.json)
+- [本版 update.json](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.0.0/update.json)
 - [持续订阅地址](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json)
-- [版本校验文件](https://github.com/FeoEarth/Codaplugin_YTMusic/releases/download/v1.0.0/SHA256SUMS)
+- [版本校验文件](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.0.0/SHA256SUMS)
 - [完整源码](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/v1.0.0)
 
 `youtube-music.codaplugin` SHA-256
 
 ```text
-17ebe6a07250e57cf87f2ba756f94786ecefcfc80f514cdeebe842c8068408fb
+275be679f9e0e856fb2564dc8e846c702dd6b2442e6039972e92b336e3867f9b
 ```
 
 ## 已执行的验证
@@ -26,7 +30,7 @@
 | JavaScriptCore | Linux JavaScriptCoreGTK 2.54.3 加载原版 PluginHostPreload 中的 JavaScript。ios、macos 两个配置均覆盖全部 15 个能力、50 个方法。iPadOS 使用同一 ios 接口。 |
 | QuickJS | 2026-06-04 引擎加载 Android 宿主的 JavaScript 预加载脚本，覆盖同一组 15 个能力、50 个方法。 |
 | 真实数据回放 | 在两个引擎回放游客搜索、目录、榜单、分类和电台响应。QuickJS 测试设置 96 MiB 堆限制。未将抓取内容放入源码或安装包。 |
-| 依赖与流程 | npm audit 发现 0 项已知漏洞。actionlint 1.7.12 本地静态检查通过。构建和发布使用本地命令，未运行 GitHub Actions。 |
+| 依赖与流程 | npm audit 发现 0 项已知漏洞。actionlint 1.7.12 本地静态检查通过。从暂存的源码在独立目录重新安装依赖，切换时区构建的包与索引逐字节一致。构建和发布使用本地命令，未运行 GitHub Actions。 |
 
 引擎测试读取对应宿主的预加载脚本并替换原生回调，使用合成的登录、加密、网络与写操作响应。它验证插件注册、跨桥调用、JSON 序列化和结果处理，不涵盖 Swift、JNI、钥匙串、WebView、播放器与设备 UI。
 
@@ -37,8 +41,8 @@
 | 语言 | 请求数 | 通过 | 受限 | 失败 |
 | --- | ---: | ---: | ---: | ---: |
 | English | 29 | 30 | 1 | 0 |
-| 简体中文 | 27 | 30 | 1 | 0 |
-| 繁體中文 | 29 | 30 | 1 | 0 |
+| 简体中文 | 29 | 30 | 1 | 0 |
+| 繁體中文 | 27 | 30 | 1 | 0 |
 
 检查会复用响应，也有单项需要多次请求。每轮的 30 个通过项均取得非空解析结果。数据和可用性可能随地区、内容及平台版本变化。
 
@@ -53,5 +57,5 @@
 
 - 未安装到真实 iPhone、iPad、Mac 或 Android 设备。尚无通过宿主安装、系统权限弹窗、平台登录及音频输出的端到端结论。
 - 未使用个人 Google 账号。网页登录、会话恢复与多账号、会员标记、个性化内容、私有音乐库、收藏、历史及歌单增删改仅验证了模拟响应。Google 可能拒绝嵌入式登录。过期后需要重新登录。
-- 未执行真实跨平台写入、账号迁移、音源切换、歌词融合或播放上报。迁移和跨源匹配由宿主调度。未测试极长列表在真机的性能，完整读取超过 50 页或被宿主中止时不会返回不完整的成功结果。
+- 未执行真实跨平台写入、双向歌单迁移、音源切换、歌词融合或播放上报。迁移和跨源匹配由宿主调度。未测试极长列表在真机的性能，完整读取超过 50 页或被宿主中止时不会返回不完整的成功结果。
 - 原版评论接口会重映射非数字 ID，评论只读。同步歌词只用服务返回的真实时间。未实现按字时间生成、第三方转发、受保护内容解密或平台限制规避。

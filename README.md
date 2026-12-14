@@ -6,14 +6,14 @@
 
 ## 安装与更新
 
-- [下载 youtube-music.codaplugin](https://github.com/FeoEarth/Codaplugin_YTMusic/releases/latest/download/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
+- [下载 youtube-music.codaplugin](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.0.0/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
 ```text
 https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 ```
 
-[版本记录与校验文件](https://github.com/FeoEarth/Codaplugin_YTMusic/releases)提供 ZIP 文件本身的 SHA-256。插件源指向确切版本，清单的 `updateURL` 查询最新发布的 `update.json`。本版没有作者签名，SHA-256 可核对下载内容，不能证明作者身份。
+[版本记录与校验文件](https://github.com/FeoEarth/Codaplugin_YTMusic/releases)提供 ZIP 文件本身的 SHA-256。安装包、校验文件和更新元数据随 Git 标签保存。插件源指向确切版本，清单的 `updateURL` 查询主分支的 `update.json`。本版没有作者签名，SHA-256 可核对下载内容，不能证明作者身份。
 
 ## 功能
 
@@ -81,16 +81,17 @@ JSC=/path/to/jsc QJS=/path/to/qjs npm run engines
 
 ## 发布
 
-插件版本独立于 Coda。同步修改 `package.json`、锁文件和 `plugin.json`，完成测试后执行 `cp dist/index.json index.json`，提交并推送到本仓库。使用 GitHub CLI 在本地发布新版本。
+插件版本独立于 Coda。同步修改 `package.json`、锁文件和 `plugin.json`，完成测试后执行 `npm run stage-release`，更新 `VERIFICATION.md` 的版本、链接与校验值，提交并推送到本仓库。使用 GitHub CLI 在本地发布新版本。
 
 ```sh
 tag="v$(node -p 'require("./package.json").version')"
-gh release create "$tag" dist/youtube-music.codaplugin dist/index.json dist/update.json dist/SHA256SUMS \
+gh release create "$tag" \
   --repo FeoEarth/Codaplugin_YTMusic --target "$(git rev-parse HEAD)" \
   --title "YouTube Music $tag" --notes-file VERIFICATION.md
+npm run verify-published
 ```
 
-GitHub Actions 工作流仅可手动触发。默认只生成构建产物，在 main 上明确勾选发布才会创建 Release。推送、标签及定时任务均不会自动构建。
+GitHub Actions 工作流仅可手动触发。默认只校验构建产物，在 main 上明确勾选发布才会创建 Release。推送、标签及定时任务均不会自动构建。
 
 ## 许可
 

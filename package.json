@@ -7,6 +7,8 @@
   "engines": {"node": ">=22"},
   "scripts": {
     "check": "tsc --noEmit",
+    "stage-release": "npm test && node scripts/stage-release.mjs",
+    "verify-published": "node scripts/verify-published.mjs",
     "build": "npm run check && node scripts/build.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
     "engines": "node scripts/engines.mjs",

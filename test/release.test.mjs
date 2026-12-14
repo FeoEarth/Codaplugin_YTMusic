@@ -27,11 +27,12 @@ test('ZIP, exact permission set, subscription and update SHA-256', () => {
   const zip = readFileSync('dist/' + id + '.codaplugin')
   const sha256 = createHash('sha256').update(zip).digest('hex')
   const [record] = read('dist/index.json').plugins
+  assert.equal(manifest.updateURL, 'https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/update.json')
   assert.equal(record.sha256, sha256)
   assert.equal(record.version, version)
   assert.equal(record.id, id)
   assert.deepEqual(read('dist/update.json'), { version, sha256, url: record.url })
-  assert.equal(record.url, manifest.repository + '/releases/download/v' + version + '/' + id + '.codaplugin')
+  assert.equal(record.url, 'https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v' + version + '/' + id + '.codaplugin')
 })
 
 test('every registered method runs using offline responses', async () => {

@@ -7,8 +7,8 @@
       "author": "FeoEarth",
       "description": "非官方 YouTube Music 音乐库、发现与歌词。仅支持平台授权的直连音频。",
       "version": "1.0.0",
-      "url": "https://github.com/FeoEarth/Codaplugin_YTMusic/releases/download/v1.0.0/youtube-music.codaplugin",
-      "sha256": "17ebe6a07250e57cf87f2ba756f94786ecefcfc80f514cdeebe842c8068408fb"
+      "url": "https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.0.0/youtube-music.codaplugin",
+      "sha256": "275be679f9e0e856fb2564dc8e846c702dd6b2442e6039972e92b336e3867f9b"
     }
   ]
 }

@@ -16,7 +16,7 @@
   "hosts": ["youtubei.googleapis.com", "music.youtube.com", "youtube.com", "s.youtube.com"],
   "repository": "https://github.com/FeoEarth/Codaplugin_YTMusic",
   "bugs": "https://github.com/FeoEarth/Codaplugin_YTMusic/issues",
-  "updateURL": "https://github.com/FeoEarth/Codaplugin_YTMusic/releases/latest/download/update.json",
+  "updateURL": "https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/update.json",
   "sources": [{
     "id": "youtube-music",
     "name": "YouTube Music",

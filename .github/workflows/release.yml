@@ -34,19 +34,12 @@ jobs:
       - run: npm test
       - id: version
         run: |
-          cmp index.json dist/index.json
+          for file in youtube-music.codaplugin index.json update.json SHA256SUMS; do
+            cmp "$file" "dist/$file"
+          done
+          grep -F "$(sha256sum youtube-music.codaplugin | cut -d' ' -f1)" VERIFICATION.md
           (cd dist && sha256sum --check SHA256SUMS)
           node -e 'const {version}=require("./package.json"); if(!/^\d+\.\d+\.\d+$/.test(version)) process.exit(1); console.log("tag=v"+version)' >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: youtube-music
-          retention-days: 3
-          if-no-files-found: error
-          path: |
-            dist/youtube-music.codaplugin
-            dist/index.json
-            dist/update.json
-            dist/SHA256SUMS
 
   release:
     if: inputs.publish && github.ref == 'refs/heads/main'
@@ -56,14 +49,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: youtube-music
+          persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.tag }}
         run: |
           sha256sum --check SHA256SUMS
-          gh release create "$TAG" youtube-music.codaplugin index.json update.json SHA256SUMS \
+          gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "YouTube Music $TAG" --generate-notes
+            --title "YouTube Music $TAG" --notes-file VERIFICATION.md
