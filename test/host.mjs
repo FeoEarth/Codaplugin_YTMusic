@@ -3,16 +3,26 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { unzipSync } from 'fflate'
 
-export const archive = unzipSync(readFileSync('dist/youtube-music.codaplugin'))
-export const file = path => Buffer.from(archive[path]).toString()
-export const manifest = JSON.parse(file('plugin.json'))
+const bundles = new Map()
+export function bundle(variant = 'web') {
+  if (!bundles.has(variant)) {
+    const filename = { web: 'youtube-music.codaplugin', import: 'advanced/youtube-music-import.codaplugin',
+      experiment: 'experiments/oauth.codaplugin' }[variant]
+    const archive = unzipSync(readFileSync('dist/' + filename))
+    const file = path => Buffer.from(archive[path]).toString()
+    bundles.set(variant, { filename, archive, file, manifest: JSON.parse(file('plugin.json')) })
+  }
+  return bundles.get(variant)
+}
+export const { archive, file, manifest } = bundle()
 export const reply = (body, status = 200, headers = {}) => ({
   json: async () => body, status, ok: status >= 200 && status < 300,
   headers: { get(name) { return headers[name] ?? null } }
 })
 
 export function host(handler, { lang = 'en', platform = 'ios', openWebSession, openExternal,
-  inputs = [{ method: 'webview' }], files } = {}) {
+  variant = 'web', inputs = [], files } = {}) {
+  const { file } = bundle(variant)
   const table = JSON.parse(file('locales/' + lang + '.json'))
   const logs = []
   const calls = []

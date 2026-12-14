@@ -1,32 +1,33 @@
 import { readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { file, manifest } from '../test/host.mjs'
+import { bundle } from '../test/host.mjs'
 
 const common = readFileSync('test/contract.js', 'utf8')
 const preloadTest = readFileSync('test/bridge.js', 'utf8')
-const script = file('index.js')
 const sdk = process.env.CODA_ROOT
 const android = process.env.CODA_ANDROID_ROOT
 if (!sdk || !android) throw new Error('Set CODA_ROOT and CODA_ANDROID_ROOT to the two read-only host checkouts')
 const original = readFileSync(sdk + '/Sources/Coda/Core/Plugins/PluginHostPreload.swift', 'utf8')
 const appleJS = original.split('#"""')[1].split('"""#')[0]
 const androidJS = readFileSync(android + '/app/src/main/assets/coda-host.js', 'utf8')
-for (const [engine, platform, preload] of [
+for (const variant of ['web', 'import']) for (const [engine, platform, preload] of [
   [process.env.JSC || 'jsc', 'ios', appleJS],
   [process.env.JSC || 'jsc', 'macos', appleJS],
   [process.env.QJS || 'qjs', 'android', androidJS]
 ]) {
+  const { file, manifest } = bundle(variant)
+  const script = file('index.js')
   const setup = { pluginID: manifest.id, pluginVersion: manifest.version, hostVersion: '0.1.7',
     sources: { [manifest.id]: manifest.sources[0] }, device: { platform }, language: 'en',
     locales: { en: JSON.parse(file('locales/en.json')) } }
   const filename = 'dist/test-' + platform + '.js'
   const pieces = preloadTest.split('// HOST PRELOAD')
-  const code = ['const setup = ' + JSON.stringify(setup), common, pieces[0], preload,
+  const code = ['const testVariant = ' + JSON.stringify(variant), 'const setup = ' + JSON.stringify(setup), common, pieces[0], preload,
     pieces[1], '(function(){\n' + script + '\n})()', pieces[2]].join('\n;\n')
   try {
     writeFileSync(filename, code)
     const run = spawnSync(engine, [filename], { encoding: 'utf8', timeout: 30000 })
-    console.log(platform, run.stdout?.trim())
+    console.log(variant, platform, run.stdout?.trim())
     if (run.error) throw run.error
     if (run.status !== 0 || !run.stdout.includes('PASS ' + manifest.sources[0].requires.length + ' capabilities')) {
       throw new Error(run.stderr || 'Contract failed or did not finish')

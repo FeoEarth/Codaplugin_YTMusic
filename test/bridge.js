@@ -1,6 +1,6 @@
 // Native calls are test doubles. The JS host preload and plugin are unmodified.
 const android = setup.device.platform === 'android'
-const inputs = fixture.inputs()
+const importing = testVariant === 'import'
 let dispatch, registration
 let id = 0
 const callbacks = new Map()
@@ -34,12 +34,11 @@ function syncBridge(name, args) {
 let response
 function asyncBridge(name, key, args) {
   let result
-  if (name === 'files.pick') result = 'test-handle'
-  else if (name === 'files.read') {
-    response = inputs.shift()
+  if (importing && name === 'files.pick') result = 'test-handle'
+  else if (importing && name === 'files.read') {
+    response = fixture.cookies.slice(1)
     result = android ? 'e30=' : JSON.stringify(response)
-  } else if (name === 'ui.webSession') result = { cookies: fixture.cookies }
-  else if (name === 'ui.openExternal') { fixture.opened(args[0]); result = null }
+  } else if (!importing && name === 'ui.webSession') result = fixture.web(setup.device.platform, args[0])
   else if (name === 'net.fetch') {
     const init = args[0]
     const body = init.url.startsWith('https://oauth2.googleapis.com/') ?

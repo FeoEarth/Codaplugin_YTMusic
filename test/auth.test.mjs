@@ -27,13 +27,15 @@ const cookies = (a = '__Secure-3PAPISID', b = '__Secure-3PSID') =>
   [a, b].map((name, i) => ({ name, domain: '.youtube.com', path: '/', value: 'sensitive-' + i }))
 const noIO = () => { throw new Error('unexpected I/O') }
 const desktop = (handler = normal, inputs = [request(), callback], openExternal = async () => {}) =>
-  host(handler, { platform, inputs, openExternal })
+  host(handler, { variant: 'experiment', platform, inputs, openExternal })
+const web = handler => host(handler, { openWebSession: async () => ({ url: 'https://music.youtube.com/', cookies: cookies() }) })
+const existing = handler => host(handler, { platform })
 const assertPrivate = app => assert.doesNotMatch(JSON.stringify(app.logs), /sensitive|token|code_verifier|oauth2\.googleapis/i)
 
 test('voluntary YouTube-only imports match names and account index, never open the embedded page', async () => {
   for (const rows of [cookies(), cookies('__Secure-1PAPISID', '__Secure-1PSID'), cookies('SAPISID', 'SID')]) {
     const extras = { ...rows[0], name: 'unrelated', value: 'dropped' }
-    const app = host(normal, { inputs: [{ authUser: 2, cookies: [...rows, extras] }], openWebSession: noIO })
+    const app = host(normal, { variant: 'import', inputs: [{ authUser: 2, cookies: [...rows, extras] }], openWebSession: noIO })
     const result = await auth(app).webLogin()
     assert.equal(result.nickname, 'One')
     assert.equal(result.credentials.userid, '@one')
@@ -63,7 +65,7 @@ test('reject mixed, expired, oversized and malformed sessions before network I/O
     { password: 'sensitive' }, 'Cookie: sensitive', ' '.repeat(32768) + JSON.stringify([a, b])
   ]
   for (const file of variants) {
-    const app = host(noIO, { inputs: [file], openWebSession: noIO })
+    const app = host(noIO, { variant: 'import', inputs: [file], openWebSession: noIO })
     await assert.rejects(auth(app).webLogin(), code('session-file'))
     assert.equal(app.calls.length, 0)
     assertPrivate(app)
@@ -74,7 +76,7 @@ test('picker cancellation and native errors are sanitized without automatic WebV
   let count = 0
   for (const [pick, expected] of [[() => null, 'cancelled'], [() => { throw Error('sensitive') }, 'session-file'],
     [() => { throw { code: 'permission-denied', message: 'sensitive' } }, 'permission-denied']]) {
-    const app = host(noIO, { files: { pick }, openWebSession: () => count++ })
+    const app = host(noIO, { variant: 'import', files: { pick }, openWebSession: () => count++ })
     await assert.rejects(auth(app).webLogin(), code(expected))
     assert.equal(app.calls.length, 0)
     assertPrivate(app)
@@ -82,7 +84,7 @@ test('picker cancellation and native errors are sanitized without automatic WebV
   assert.equal(count, 0)
 })
 
-test('a grant, a public page or an anonymous private shelf cannot establish login', async () => {
+test('a Cookie, a public page or an anonymous private shelf cannot establish login', async () => {
   for (const [data, expected] of [
     [{ ...library, responseContext: undefined }, 'library-denied'],
     [{ ...library, responseContext: { mainAppWebResponseContext: { loggedOut: true } } }, 'auth-required'],
@@ -90,17 +92,17 @@ test('a grant, a public page or an anonymous private shelf cannot establish logi
       { service: 'GFEEDBACK', params: [{ key: 'logged_in', value: '0' }] }] } }, 'auth-required'],
     [{ responseContext: loggedIn }, 'library-denied']
   ]) {
-    const app = desktop(c => c.path === 'browse' ? reply(data) : normal(c))
+    const app = web(c => c.path === 'browse' ? reply(data) : normal(c))
     await assert.rejects(auth(app).webLogin(), code(expected))
     assert.equal(app.calls.at(-1).json.browseId, 'FEmusic_liked_playlists')
     await assert.rejects(app.caps['library@1'].getUserPlaylists(), code('auth-required'))
   }
-  const anonymous = desktop(c => c.path === 'account/account_menu' ? reply({ contents: {} }) : normal(c))
+  const anonymous = web(c => c.path === 'account/account_menu' ? reply({ contents: {} }) : normal(c))
   await assert.rejects(auth(anonymous).webLogin(), code('invalid-response'))
-  assert.equal(anonymous.calls.length, 2)
+  assert.equal(anonymous.calls.length, 1)
 })
 
-test('macOS launches the official consent page with fresh S256 PKCE and binds the loopback code', async () => {
+test('isolated macOS experiment launches the official consent page with fresh S256 PKCE and binds the loopback code', async () => {
   const challenges = new Set()
   for (let i = 0; i < 2; i++) {
     let url
@@ -141,7 +143,7 @@ test('macOS launches the official consent page with fresh S256 PKCE and binds th
 
 test('reject wrong platforms, callback issuers, states, redirects, expiry and denials', async () => {
   for (const mobile of ['android', 'ios']) {
-    const app = host(noIO, { platform: mobile, inputs: [request()], openExternal: noIO })
+    const app = host(noIO, { variant: 'experiment', platform: mobile, inputs: [request()], openExternal: noIO })
     await assert.rejects(auth(app).webLogin(), code('oauth-desktop'))
     assert.equal(app.calls.length, 0)
   }
@@ -180,7 +182,7 @@ test('token response errors, bad scope and missing offline grants stay private',
 
 test('host refresh and private read coalesce, rotated credentials persist and inactive accounts stay separate', async () => {
   let resolve
-  const app = desktop(c => c.path === '/token' ? new Promise(r => { resolve = r }) : normal(c))
+  const app = existing(c => c.path === '/token' ? new Promise(r => { resolve = r }) : normal(c))
   const old = saved(10)
   await auth(app).restoreSession(old)
   const update = auth(app).refreshSession(old)
@@ -212,7 +214,7 @@ test('host refresh and private read coalesce, rotated credentials persist and in
 test('401 refreshes and retries only reads, never replay a failed authenticated write', async () => {
   for (const write of [false, true]) {
     let attempt = 0
-    const app = desktop(c => c.path === '/token' ? reply(renewed) : ++attempt === 1 ? reply({}, 401) : normal(c))
+    const app = existing(c => c.path === '/token' ? reply(renewed) : ++attempt === 1 ? reply({}, 401) : normal(c))
     const old = saved()
     await auth(app).restoreSession(old)
     if (write) {
@@ -230,7 +232,7 @@ test('401 refreshes and retries only reads, never replay a failed authenticated 
 
 test('invalid grants stop further refresh, 429 pauses, transport errors are unknown', async () => {
   for (const [status, expected] of [[400, 'invalid'], [429, 'unknown'], [500, 'unknown']]) {
-    const app = desktop(() => reply({ error: 'invalid_grant' }, status))
+    const app = existing(() => reply({ error: 'invalid_grant' }, status))
     const credentials = saved(-10)
     await auth(app).restoreSession(credentials)
     assert.equal(await auth(app).validate(credentials), expected)
@@ -244,7 +246,7 @@ test('switch or logout during refresh drops late credentials and never revokes a
   for (const op of ['restore', 'logout']) {
     let resolve
     const old = saved(0)
-    const app = desktop(c => c.path === '/token' ? new Promise(r => { resolve = r }) : normal(c))
+    const app = existing(c => c.path === '/token' ? new Promise(r => { resolve = r }) : normal(c))
     await auth(app).restoreSession(old)
     const update = auth(app).refreshSession(old)
     if (op === 'restore') await auth(app).restoreSession({ api: 'test', sid: 'example', userid: '@two' })
@@ -266,7 +268,7 @@ test('switch or logout during refresh drops late credentials and never revokes a
 
 test('a second rotation uses the host’s acknowledged grant and never rewrites the original request', async () => {
   let renewals = 0
-  const app = desktop(c => {
+  const app = existing(c => {
     if (c.path === '/token') {
       renewals++
       return reply({ ...renewed, access_token: 'next-' + renewals, refresh_token: 'rotation-' + renewals })
@@ -296,5 +298,116 @@ test('late authorization code exchange does not start a login after cancellation
   release(reply(grant))
   await assert.rejects(pending, code('cancelled'))
   assert.equal(app.calls.length, 1)
+  assertPrivate(app)
+})
+
+test('one tap starts the official web session immediately on Apple and Android', async () => {
+  for (const [platform, lang] of [['ios', 'zh-Hans'], ['ios', 'zh-Hant'], ['macos', 'en'], ['android', 'zh-Hans']]) {
+    const events = []
+    const android = platform === 'android'
+    let options
+    const app = host(c => {
+      events.push(c.path)
+      assert.equal(c.headers.Cookie, '__Secure-3PAPISID=sensitive-0; __Secure-3PSID=sensitive-1')
+      assert.equal(c.headers['X-Goog-AuthUser'], '0')
+      assert.equal(c.cookies, false)
+      assert.equal(c.redirect, 'error')
+      return normal(c)
+    }, {
+      platform, lang, files: { pick: noIO, read: noIO }, openExternal: noIO,
+      openWebSession: params => {
+        events.push('web')
+        options = params
+        return { url: android ? 'https://music.youtube.com' : 'https://music.youtube.com/?private=sensitive',
+          cookies: [
+            ...cookies().map(c => ({ ...c, domain: '.google.com', value: 'other-site' })),
+            ...cookies(), { name: 'other', domain: 'music.youtube.com', value: 'unused' }
+          ] }
+      }
+    })
+    assert.deepEqual(events, [])
+    const pending = auth(app).webLogin()
+    assert.deepEqual(events, ['web'])
+    assert.equal(options.userAgent, undefined)
+    assert.equal(options.cookies, undefined)
+    if (android) {
+      assert.equal(options.url, 'https://music.youtube.com/')
+      assert.deepEqual(Array.from(options.finish.cookie), ['__Secure-3PAPISID', '__Secure-3PSID',
+        '__Secure-1PAPISID', '__Secure-1PSID', 'SAPISID', 'SID'])
+      assert.equal(options.finish.button, undefined)
+    } else {
+      assert.equal(options.url, 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com')
+      assert.equal(options.finish.button, lang === 'en' ? 'Done' : '完成')
+      assert.deepEqual(Object.keys(options.finish), ['button'])
+    }
+    const result = await pending
+    assert.equal(result.credentials.userid, '@one')
+    assert.equal(result.credentials.kind, 'cookie')
+    assert.doesNotMatch(JSON.stringify(result), /other-site|unused|private=/)
+    assert.deepEqual(events, ['web', 'account/account_menu', 'browse'])
+    assert.deepEqual(app.logs, [])
+    app.dispose()
+  }
+})
+
+test('cancellation and web errors never open a picker, contact account services or log a URL', async () => {
+  for (const failure of ['cancelled', 'permission-denied', 'unsupported', 'web-error']) {
+    let picker = 0
+    const app = host(noIO, {
+      files: { pick: () => picker++ }, openExternal: noIO,
+      openWebSession: () => { throw { code: failure, message: 'sensitive' } }
+    })
+    await assert.rejects(auth(app).webLogin(), code(['cancelled', 'permission-denied'].includes(failure) ? failure : 'login-failed'))
+    assert.equal(picker, 0)
+    assert.equal(app.calls.length, 0)
+    assertPrivate(app)
+  }
+})
+
+test('returning too early or on the wrong origin never consumes even a complete pair', async () => {
+  for (const url of [undefined, 'http://music.youtube.com/', 'https://accounts.google.com/',
+    'https://music.youtube.com.evil.example/', 'https://music.youtube.com@evil.example/',
+    'https://music.youtube.com:8443/', 'https://music.youtube.com\\@evil.example/']) {
+    const app = host(noIO, { openWebSession: () => ({ url, cookies: cookies() }) })
+    await assert.rejects(auth(app).webLogin(), code('login-incomplete'))
+    assert.equal(app.calls.length, 0)
+    assertPrivate(app)
+  }
+  for (const rows of [[], cookies().slice(0, 1), cookies('SAPISID', '__Secure-3PSID'),
+    cookies().map(c => ({ ...c, domain: '.google.com' }))]) {
+    const app = host(noIO, { openWebSession: () => ({ url: 'https://music.youtube.com/', cookies: rows }) })
+    await assert.rejects(auth(app).webLogin(), code('auth-required'))
+    assert.equal(app.calls.length, 0)
+  }
+})
+
+test('restoring 1.0 and 1.1 Cookie accounts needs no login UI and preserves account selection', async () => {
+  const app = host(normal, { openWebSession: noIO, files: { pick: noIO }, openExternal: noIO })
+  const legacy = { userid: '@one', api: 'old', sid: 'old-session' }
+  const imported = { userid: '@one', api: 'new', sid: 'new-session', pair: 'SAPISID', authUser: '3', kind: 'cookie' }
+  for (const credentials of [legacy, imported, legacy]) {
+    await auth(app).restoreSession(credentials)
+    await app.caps['library@1'].getUserPlaylists()
+    const h = app.calls.at(-1).headers
+    assert.equal(h.Cookie, credentials === legacy ? '__Secure-3PAPISID=old; __Secure-3PSID=old-session' : 'SAPISID=new; SID=new-session')
+    assert.equal(h['X-Goog-AuthUser'], credentials.authUser ?? '0')
+  }
+  assertPrivate(app)
+})
+
+test('an abandoned web login cannot replace an account or continue its library verification', async () => {
+  let finish
+  const app = host(c => c.path === 'account/account_menu'
+    ? new Promise(resolve => { finish = resolve }) : normal(c), {
+    openWebSession: () => ({ url: 'https://music.youtube.com/', cookies: cookies() })
+  })
+  const pending = auth(app).webLogin()
+  await new Promise(resolve => setImmediate(resolve))
+  await auth(app).restoreSession({ userid: '@two', sid: 'different', api: 'another' })
+  finish(reply(menu))
+  await assert.rejects(pending, code('cancelled'))
+  assert.equal(app.calls.length, 1)
+  await app.caps['library@1'].getUserPlaylists()
+  assert.ok(app.calls.at(-1).headers.Cookie.endsWith('=different'))
   assertPrivate(app)
 })

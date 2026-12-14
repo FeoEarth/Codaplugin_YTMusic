@@ -3,7 +3,6 @@ import { Client, type Login, signedIn } from './client'
 import { OAuth } from './oauth'
 import { shelf } from './pages'
 import { type Credentials, cookieLogin, fail } from './session'
-import { signIn } from './signin'
 import { cover, errorCode, first, label, str } from './tree'
 
 async function identity(api: Client, initial: boolean) {
@@ -28,7 +27,9 @@ async function identity(api: Client, initial: boolean) {
   return { profile, isMember: typeof premium === 'boolean' ? premium : undefined }
 }
 
-export function authentication(coda: Coda, replace: (login?: Login) => void) {
+export type SignIn = (coda: Coda, check: () => void) => Promise<Credentials>
+
+export function authentication(coda: Coda, signIn: SignIn, replace: (login?: Login) => void) {
   let sequence = 0
   let active: Login | undefined
   let verifying: Client | undefined

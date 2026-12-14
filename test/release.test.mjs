@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import vm from 'node:vm'
-import { archive, file, host, manifest, reply } from './host.mjs'
+import { bundle, archive, file, host, manifest, reply } from './host.mjs'
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'))
 test('ZIP, exact permission set, subscription and update SHA-256', () => {
@@ -11,7 +11,7 @@ test('ZIP, exact permission set, subscription and update SHA-256', () => {
   assert.equal(manifest.coda, 1)
   assert.equal(manifest.main, 'index.js')
   assert.equal(version, read('package.json').version)
-  assert.deepEqual(manifest.permissions, ['net', 'ui.web', 'files.pick'])
+  assert.deepEqual(manifest.permissions, ['net', 'ui.web'])
   assert.deepEqual(manifest.hosts.sort(), ['music.youtube.com', 'oauth2.googleapis.com', 's.youtube.com', 'youtube.com', 'youtubei.googleapis.com'])
   const locales = readdirSync('locales').map(n => 'locales/' + n)
   assert.deepEqual(Object.keys(archive).sort(), ['LICENSE', 'THIRD_PARTY.md', 'index.js', 'plugin.json', ...locales].sort())
@@ -39,8 +39,7 @@ test('every registered method runs using offline responses', async () => {
   const ctx = vm.createContext({})
   vm.runInContext(readFileSync('test/contract.js', 'utf8'), ctx)
   const app = host(c => reply(ctx.fixture.network(c.url, { headers: {}, ...c }, c.form || c.json)), {
-    platform: 'macos', inputs: ctx.fixture.inputs(), openExternal: ctx.fixture.opened,
-    openWebSession: async () => ({ cookies: ctx.fixture.cookies })
+    platform: 'macos', openWebSession: async options => ctx.fixture.web('macos', options)
   })
   assert.equal(app.definition.id, manifest.sources[0].id)
   assert.deepEqual(Object.keys(app.caps).sort(), [...manifest.sources[0].requires].sort())
@@ -49,4 +48,34 @@ test('every registered method runs using offline responses', async () => {
   const summary = await ctx.scenario((cap, method, args) => app.caps[cap][method](...args), registry, 'macos')
   assert.match(summary, /^PASS 15 capabilities, 52 methods$/)
   app.dispose()
+})
+
+test('production, optional import and local OAuth experiment have separate entry points', () => {
+  assert.equal(read('dist/index.json').plugins.length, 1)
+  const web = file('index.js')
+  assert.match(web, /ui\.openWebSession\(/)
+  assert.doesNotMatch(web, /files\.(pick|read)|openExternal|code_challenge|authorization_code|code_verifier|request\.json|callback\.json/)
+  for (const path of Object.keys(archive).filter(k => k.endsWith('.json'))) {
+    assert.doesNotMatch(file(path), /webview\.json|request\.json|callback\.json|files\.pick|pick-session|pick-request|pick-callback|Google Cloud/i)
+  }
+  const checks = readFileSync('dist/SHA256SUMS', 'utf8')
+  for (const variant of ['import', 'experiment']) {
+    const alt = bundle(variant)
+    assert.equal(alt.manifest.id, manifest.id)
+    assert.equal(alt.manifest.version, manifest.version)
+    assert.equal(alt.manifest.sources[0].id, manifest.sources[0].id)
+    assert.deepEqual(alt.manifest.permissions, ['net', 'files.pick'])
+    assert.ok(!alt.manifest.hosts.includes('youtube.com'))
+    const js = alt.file(alt.manifest.main)
+    assert.match(js, /files\.pick\(/)
+    assert.doesNotMatch(js, /openWebSession/)
+    if (variant === 'import') {
+      assert.doesNotMatch(js, /openExternal|code_verifier|authorization_code/)
+      const hash = createHash('sha256').update(readFileSync('dist/' + alt.filename)).digest('hex')
+      assert.ok(checks.includes(hash + '  ' + alt.filename + '\n'))
+    } else {
+      assert.match(js, /code_challenge_method/)
+      assert.ok(!checks.includes(alt.filename))
+    }
+  }
 })

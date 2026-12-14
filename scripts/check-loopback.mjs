@@ -30,7 +30,7 @@ try {
     if (c.path === '/token') return reply({ error: 'invalid_grant' }, 400)
     throw Error('No account calls allowed')
   }, {
-    platform: 'macos',
+    platform: 'macos', variant: 'experiment',
     files: {
       pick: async () => names.shift(),
       read: async name => readFileSync(dir + '/' + folder + '/' + name)

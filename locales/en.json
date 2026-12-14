@@ -1,10 +1,10 @@
 {
-  "login": "Sign in on YouTube Music",
+  "login": "Tap Sign in on YouTube Music",
   "liked": "Liked Music",
   "collections": "Recommended playlists",
   "picks": "Music picks",
-  "auth-required": "Sign in to YouTube Music again. The site may decline embedded sign-in.",
-  "login-failed": "YouTube Music sign-in did not complete. Guest mode remains available.",
+  "auth-required": "The session is invalid or expired. Sign in to YouTube Music again.",
+  "login-failed": "Could not complete web sign-in. Try again or continue as a guest.",
   "membership-required": "YouTube Music requires a membership for this item.",
   "forbidden": "YouTube Music denied this request. Check account permissions.",
   "permission-denied": "Check Coda’s plugin permissions.",
@@ -21,12 +21,11 @@
   "partial-write": "Some batches succeeded. Refresh the playlist before retrying.",
   "invalid-name": "Enter a playlist name.",
   "playlist-changed": "The playlist changed or the track is ambiguous. Refresh and select it again.",
-  "pick-session": "Choose your YouTube session JSON, macOS request.json or webview.json.",
-  "pick-callback": "Finish in your browser, then choose callback.json from the same folder.",
-  "session-file": "Choose a valid YouTube-only session JSON up to 32 KiB. Never share this file.",
-  "oauth-desktop": "Desktop OAuth requires Coda on macOS. You can import your own YouTube session here.",
-  "oauth-client": "Check the Google Desktop OAuth client configuration.",
-  "oauth-callback": "Missing, expired or mismatched authorization response. Start again.",
-  "oauth-failed": "Google authorization did not yield a renewable YouTube session. Check consent and retry.",
-  "library-denied": "YouTube Music library access could not be confirmed. Sign-in stopped."
+  "oauth-desktop": "This saved session is for macOS. Sign in again on the web.",
+  "oauth-client": "Could not verify the saved authorization. Sign in again on the web.",
+  "oauth-failed": "Could not renew your previous authorization. Sign in again on the web.",
+  "library-denied": "YouTube Music library access could not be confirmed. Sign-in stopped.",
+  "return-to-music": "Tap Done after returning to Music",
+  "finish-login": "Done",
+  "login-incomplete": "Finish signing in and return to YouTube Music before tapping Done."
 }

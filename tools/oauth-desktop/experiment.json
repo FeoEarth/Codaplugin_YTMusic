@@ -1,0 +1,37 @@
+{
+  "name": "YouTube Music · OAuth Experiment",
+  "notice": {
+    "zh-Hans": "仅供 macOS 桌面 OAuth 实验。只选择自己生成的授权文件。",
+    "zh-Hant": "僅供 macOS 桌面 OAuth 實驗。只選取自己產生的授權檔案。",
+    "en": "Experimental desktop OAuth for macOS. Use only your own authorization files."
+  },
+  "locales": {
+    "zh-Hans": {
+      "pick-callback": "在系统浏览器中完成授权，再选择同一目录下的 callback.json。",
+      "oauth-client": "请检查 Google 桌面应用 OAuth 客户端配置。",
+      "oauth-callback": "授权回调缺失、过期或不匹配，请重新发起授权。",
+      "oauth-failed": "Google 授权未取得可续期的 YouTube 凭据，请检查授权后重试。",
+      "pick-request": "请选择本机生成的 request.json。",
+      "session-file": "请检查授权文件。",
+      "oauth-desktop": "此实验仅支持 macOS。"
+    },
+    "zh-Hant": {
+      "pick-callback": "在系統瀏覽器中完成授權，再選擇同一資料夾的 callback.json。",
+      "oauth-client": "請檢查 Google 桌面應用程式 OAuth 用戶端設定。",
+      "oauth-callback": "授權回呼缺失、過期或不符，請重新發起授權。",
+      "oauth-failed": "Google 授權未取得可續期的 YouTube 憑證，請檢查授權後重試。",
+      "pick-request": "請選取本機產生的 request.json。",
+      "session-file": "請檢查授權檔案。",
+      "oauth-desktop": "此實驗僅支援 macOS。"
+    },
+    "en": {
+      "pick-callback": "Finish in your browser, then choose callback.json from the same folder.",
+      "oauth-client": "Check the Google Desktop OAuth client configuration.",
+      "oauth-callback": "Missing, expired or mismatched authorization response. Start again.",
+      "oauth-failed": "Google authorization did not yield a renewable YouTube session. Check consent and retry.",
+      "pick-request": "Choose request.json from the local receiver.",
+      "session-file": "Check the authorization file.",
+      "oauth-desktop": "This experiment requires macOS."
+    }
+  }
+}

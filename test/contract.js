@@ -50,17 +50,16 @@
   ]
   let reports = 0, edits = 0, revoked = 0
   const scope = 'https://www.googleapis.com/auth/youtube'
-  const state = 'a'.repeat(64)
-  const redirect = 'http://127.0.0.1:49100/'
-  function inputs() {
-    return [{ method: 'webview' }, cookies.slice(1), {
-      method: 'oauth-desktop', port: 49100, clientId: '100-test.apps.googleusercontent.com',
-      clientSecret: 'test-secret', state, deadline: Date.now() + 240000
-    }, { state, redirect, code: 'test-code' }]
-  }
-  function opened(url) {
-    assert(url.startsWith('https://accounts.google.com/o/oauth2/v2/auth?') && url.includes('code_challenge_method=S256') &&
-      url.includes('state=' + state) && !url.includes('test-secret'), 'external authorization')
+  function web(platform, options) {
+    assert(!options.userAgent && !options.cookies && !options.finish.urlPrefix, 'unexpected web login options')
+    if (platform === 'android') {
+      assert(options.url === 'https://music.youtube.com/' && !options.finish.button, 'initial cookie origin')
+      assert(options.finish.cookie.includes('__Secure-3PAPISID') && options.finish.cookie.includes('__Secure-3PSID'), 'host allowlist')
+      return { url: 'https://music.youtube.com', cookies: cookies.slice(1) }
+    }
+    assert(options.url === 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com', 'service login')
+    assert(options.finish.button && !options.finish.cookie, 'wait for the Music page')
+    return { url: 'https://music.youtube.com/', cookies }
   }
   function assert(ok, message) { if (!ok) throw new Error(message) }
   function network(url, options, body) {
@@ -79,8 +78,7 @@
         assert(body.refresh_token === 'test-renew', 'refresh body')
         return { access_token: 'test-new', token_type: 'Bearer', expires_in: 3600 }
       }
-      assert(body.code === 'test-code' && body.redirect_uri === redirect && body.code_verifier.length === 64, 'exchange')
-      return { access_token: 'test-access', refresh_token: 'test-renew', token_type: 'Bearer', expires_in: 3600, scope }
+      throw new Error('unexpected OAuth exchange')
     }
     if (options.headers.Authorization?.startsWith('Bearer ')) {
       assert(url.startsWith('https://music.youtube.com/') && !options.headers.Cookie &&
@@ -134,7 +132,7 @@
     else assert(path === 'playlist/delete', 'unhandled request ' + path)
     return { status: 'STATUS_SUCCEEDED' }
   }
-  globalThis.fixture = { network, cookies, inputs, opened }
+  globalThis.fixture = { network, cookies, web }
   globalThis.scenario = async function (invoke, registered, platform) {
     const seen = new Set()
     async function call(cap, method, ...args) {
@@ -149,9 +147,8 @@
     await auth('cancelLogin')
     assert(await auth('refreshSession', creds) == null, 'cookie refresh')
     await auth('revoke', creds)
-    const imported = await auth('webLogin')
-    assert(imported.credentials.kind === 'cookie' && imported.credentials.api === creds.api, 'imported session')
-    await auth('restoreSession', imported.credentials)
+    assert(login.credentials.kind === 'cookie', 'cookie login')
+    await auth('restoreSession', login.credentials)
     assert((await auth('getProfile', creds)).nickname === 'One', 'profile')
     assert((await auth('getMembership', creds)).isMember === true, 'membership')
     assert(await auth('validate', creds) === 'valid', 'validate')
@@ -206,9 +203,9 @@
     try { await edit('likeSong', song, true) } catch (e) { denied = e.code === 'auth-required' }
     assert(denied, 'logout')
     if (platform === 'macos') {
-      const oauth = (await auth('webLogin')).credentials
-      assert(oauth.kind === 'oauth' && oauth.access === 'test-access' && !oauth.api, 'oauth login')
-      oauth.expiresAt = String(Date.now())
+      // A previously saved 1.1.0 grant can still be renewed after upgrading.
+      const oauth = { kind: 'oauth', scope, userid: creds.userid, clientId: '100-test.apps.googleusercontent.com',
+        clientSecret: 'test-secret', access: 'test-access', refresh: 'test-renew', expiresAt: String(Date.now()) }
       await auth('restoreSession', oauth)
       const fresh = (await auth('refreshSession', oauth)).credentials
       assert(fresh.access === 'test-new' && fresh.refresh === 'test-renew', 'renewed')

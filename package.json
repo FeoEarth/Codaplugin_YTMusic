@@ -1,6 +1,6 @@
 {
   "name": "codaplugin-youtube-music",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -12,7 +12,8 @@
     "stage-release": "npm test && node scripts/stage-release.mjs",
     "verify-published": "node scripts/verify-published.mjs",
     "build": "npm run check && node scripts/build.mjs",
-    "test": "npm run build && node --test test/*.test.mjs",
+    "build:oauth": "node scripts/build.mjs --oauth-experiment",
+    "test": "npm run build && npm run build:oauth && node --test test/*.test.mjs",
     "engines": "node scripts/engines.mjs",
     "live": "node scripts/live.mjs",
     "probe-auth": "node scripts/probe-auth.mjs"

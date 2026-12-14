@@ -8,7 +8,7 @@ const pairs = [
   ['__Secure-1PAPISID', '__Secure-1PSID'],
   ['SAPISID', 'SID']
 ]
-export const webCookies = pairs[0]
+export const webCookies = pairs.flat()
 
 export function fail(coda: Coda, code: string): never {
   throw coda.sources.error(code, coda.i18n.text(code))
@@ -25,7 +25,7 @@ export function safeValue(value: unknown): value is string {
 }
 
 export function cookieLogin(coda: Coda, credentials: Credentials): CookieLogin {
-  const { api, sid, userid, authUser = '0', pair = webCookies[0], kind = 'cookie' } = credentials
+  const { api, sid, userid, authUser = '0', pair = pairs[0][0], kind = 'cookie' } = credentials
   const names = pairs.find(p => p[0] === pair)
   if (kind !== 'cookie' || typeof authUser !== 'string' || !/^[0-9]$/.test(authUser) ||
       !names || !safeValue(api) || !safeValue(sid)) fail(coda, 'auth-required')
@@ -52,7 +52,7 @@ function current(c: Raw) {
 export function selectCookies(coda: Coda, input: Cookie[], fromFile: boolean, authUser = 0): Credentials {
   const invalid = fromFile ? 'session-file' : 'auth-required'
   if (!Number.isInteger(authUser) || authUser < 0 || authUser > 9) fail(coda, invalid)
-  if (!Array.isArray(input) || !input.length || input.length > 128) fail(coda, invalid)
+  if (!Array.isArray(input) || !input.length || fromFile && input.length > 128) fail(coda, invalid)
   const values = new Map<string, Raw>()
   for (const row of input as Raw[]) {
     if (!row || typeof row !== 'object' || !youtube(row)) {
