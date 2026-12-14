@@ -18,25 +18,35 @@ function prepare(api: Client, choice: Choice, nonce: string): Ready {
 
 // Byte zero must be the beginning of the selected container. This rejects
 // HTML, truncated ranges and unexpected objects. It does not prove decoding.
-async function checkPrefix(response: CodaResponse, source: AudioSource) {
-  if (response.redirected || ![200, 206].includes(response.status)) return false
+async function checkPrefix(response: CodaResponse, source: AudioSource): Promise<AudioSource | undefined> {
+  if (response.redirected || ![200, 206].includes(response.status)) return
   const bytes = await response.bytes()
-  if (bytes.length < 12) return false
+  if (bytes.length < 12) return
+  let size = source.size
   if (response.status === 206) {
     const range = /^bytes 0-(\d+)\/(\d+|\*)$/i.exec(response.headers.get('Content-Range') || '')
-    if (!range || bytes.length > 4096 || Number(range[1]) + 1 !== bytes.length) return false
-    if (range[2] !== '*' && (Number(range[2]) < bytes.length ||
-        source.size && Number(range[2]) !== source.size)) return false
-  } else if (source.size && source.size !== bytes.length) return false
-  if (source.format === 'm4a') return bytes[4] === 102 && bytes[5] === 116 && bytes[6] === 121 && bytes[7] === 112
-  return source.format === 'opus' && bytes[0] === 26 && bytes[1] === 69 && bytes[2] === 223 && bytes[3] === 163
+    if (!range || bytes.length > 4096 || Number(range[1]) + 1 !== bytes.length) return
+    // A partial response's Content-Length only describes the piece.
+    // Take the whole file size from the verified range, never the chunk.
+    if (range[2] !== '*') {
+      const total = Number(range[2])
+      if (!Number.isSafeInteger(total) || total < bytes.length || size && total !== size) return
+      size = total
+    }
+    if (size && size < bytes.length) return
+  } else if (size && size !== bytes.length) return
+  const recognized = source.format === 'm4a'
+    ? bytes[4] === 102 && bytes[5] === 116 && bytes[6] === 121 && bytes[7] === 112
+    : source.format === 'opus' && bytes[0] === 26 && bytes[1] === 69 && bytes[2] === 223 && bytes[3] === 163
+  if (recognized) return size === source.size ? source : { ...source, size }
 }
 
 async function probe(api: Client, item: Ready): Promise<Result> {
   try {
     const response = await api.mediaPrefix(item.source.url)
     api.check()
-    if (await checkPrefix(response, item.source)) return item
+    const source = await checkPrefix(response, item.source)
+    if (source) return { ...item, source }
     return { issue: Issue.MediaBytes, http: statusCode(response.status) || 0 }
   } catch (e) {
     api.check()
@@ -70,7 +80,7 @@ export function mediaDelivery(api: Client) {
     // Try one alternate container at the same tier only after a successful
     // transport with nonconforming bytes. Never retry a refusal or timeout.
     if ('issue' in result && result.issue === Issue.MediaBytes && [200, 206].includes(result.http)) {
-      const alternate = choices.find(t => t.quality === choice.quality &&
+      const alternate = choices.find(t => t.quality === choice.quality && t.trackId === choice.trackId &&
         t.source.format !== choice.source.format && t.source.url !== choice.source.url)
       if (alternate) {
         result = await probe(api, prepare(api, alternate, nonce))

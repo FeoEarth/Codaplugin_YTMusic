@@ -175,3 +175,33 @@ test('an outstanding media read cannot block a second caller or survive an accou
   assert.notEqual((await source(app)).url, current.url)
   assert.equal(app.calls.filter(c => c.path === '/videoplayback').length, 3)
 })
+
+test('a validated Content-Range supplies missing file size without mistaking chunk length for total', async () => {
+  const track = { ...aac, contentLength: undefined }
+  const app = appFor(() => prefix(), [track])
+  assert.equal((await source(app)).size, 50000)
+  const unknown = appFor(() => ({ ...prefix(), headers: { get: () => 'bytes 0-11/*' } }), [track])
+  assert.equal((await source(unknown)).size, undefined)
+  for (const total of ['11', '0', '9007199254740992']) {
+    const invalid = appFor(() => ({ ...prefix(), headers: { get: () => 'bytes 0-11/' + total } }), [track])
+    await assert.rejects(source(invalid), e => e.details.code === 940)
+  }
+})
+
+test('a faster track cannot silently change the default language on selection or format fallback', async () => {
+  const primary = { ...aac, audioTrack: { id: 'private-original', audioIsDefault: true } }
+  const alternate = { ...opus, audioTrack: { id: 'private-other' } }
+  const app = appFor(() => prefix(), [alternate, primary])
+  const chosen = await source(app)
+  assert.equal(chosen.format, 'm4a')
+  assert.ok(!chosen.trackId && !chosen.defaultTrack)
+  assert.match((await tiers(app))[0].title, /^AAC/)
+  const wrong = appFor(() => prefix('opus'), [primary, alternate])
+  await assert.rejects(source(wrong), e => e.details.code === 940)
+  assert.equal(wrong.calls.length, 2)
+  safe(wrong)
+  const same = appFor(() => prefix('opus'), [primary, { ...opus, audioTrack: { id: 'private-original' } }])
+  assert.equal((await source(same)).format, 'opus')
+  assert.equal(same.calls.length, 3)
+  safe(same)
+})

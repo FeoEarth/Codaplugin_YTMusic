@@ -4,7 +4,7 @@ import { advertising, live } from './player-context'
 import { type Raw, positive, rows, str } from './tree'
 
 export const tiers: Quality[] = ['standard', 'higher', 'exhigh']
-type Track = { context?: MediaContext, quality: Quality, title: string, bitrate?: number, drc: boolean, estimated: boolean,
+type Track = { context?: MediaContext, trackId: string, defaultTrack: boolean, quality: Quality, title: string, bitrate?: number, drc: boolean, estimated: boolean,
   source?: AudioSource & { quality: Quality }, blocked?: Issue }
 
 function quality(f: Raw, bitrate?: number): Quality | undefined {
@@ -46,7 +46,10 @@ function analyze(f: Raw, delivery: ReturnType<typeof address>, android: boolean,
   const tier = quality(f, bitrate)
   if (!tier) return Issue.Bitrate
   const title = format + (bitrate ? (reported ? ' ' : ' ≈') + Math.round(bitrate / 1000) + ' kbps' : '')
-  const track = { title, bitrate, quality: tier, drc: f.isDrc === true, estimated: !!bitrate && !reported }
+  // Keep track identity private. A higher bitrate alone should not outrank
+  // an explicitly selected language or authorize a different alternate.
+  const track = { title, bitrate, quality: tier, drc: f.isDrc === true, estimated: !!bitrate && !reported,
+    trackId: str(f.audioTrack?.id), defaultTrack: f.audioTrack?.audioIsDefault === true || f.audioTrack?.audioIsDefault === 'true' }
   const blocked = gate || (licensed(f) ? Issue.License : 0) ||
     (count(f.headers) || count(f.requiredHeaders) ? Issue.Headers : 0) ||
     (f.targetDurationSec || f.type === 'FORMAT_STREAM_TYPE_OTF' ? Issue.Manifest : 0)
@@ -113,8 +116,8 @@ export function audio(data: Raw, android: boolean, id: string) {
       tracks.push(result)
     }
   }
-  tracks.sort((a, b) => Number(!!b.source) - Number(!!a.source) || Number(a.drc) - Number(b.drc) ||
-    (b.bitrate || 0) - (a.bitrate || 0))
+  tracks.sort((a, b) => Number(!!b.source) - Number(!!a.source) || Number(b.defaultTrack) - Number(a.defaultTrack) ||
+    Number(a.drc) - Number(b.drc) || (b.bitrate || 0) - (a.bitrate || 0))
   const best = tiers.map(q => tracks.find(t => t.quality === q)).filter((t): t is Track => !!t)
   const playable = best.filter((t): t is Choice => !!t.source)
   const choices = tracks.filter((t): t is Choice => !!t.source)
