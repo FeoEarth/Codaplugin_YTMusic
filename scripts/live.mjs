@@ -13,8 +13,8 @@ async function network(call) {
     const audioOnly = data?.playabilityStatus?.audioOnlyPlayability?.audioOnlyPlayabilityRenderer
     console.log('  player', status, 'OK', data?.playabilityStatus?.status === 'OK',
       'audio-only allowed', audioOnly?.audioOnlyAvailability === 'FEATURE_AVAILABILITY_ALLOWED', 'audio', formats.length,
-      'direct', formats.filter(x => x.url && !x.signatureCipher && !x.cipher).length,
-      'cipher', formats.filter(x => x.signatureCipher || x.cipher).length, 'ad slots', data?.adSlots?.length || 0,
+      'direct', formats.filter(x => x.url && !x.signatureCipher && !x.signature_cipher && !x.cipher).length,
+      'cipher', formats.filter(x => x.signatureCipher || x.signature_cipher || x.cipher).length, 'ad slots', data?.adSlots?.length || 0,
       'player ads', data?.playerAds?.length || 0, 'ad placements', data?.adPlacements?.length || 0,
       'license', !!(media?.licenseInfos?.length || media?.drmParams), 'SABR', !!media?.serverAbrStreamingUrl)
     if (data?.adSlots?.length || data?.adPlacements?.some(a => a?.adPlacementRenderer?.renderer?.adBreakServiceRenderer) ||
@@ -54,7 +54,12 @@ await check('platform matching metadata', async () => {
   console.log('  matching candidates', items.length, 'with credits and duration', tagged.length)
   return tagged.length
 })
-await check('public video search', async () => (await search.searchSongs('video: Mozart', 5, 0)).items.length)
+await check('public video search', async () => {
+  const { items } = await search.searchSongs('video: Mozart', 5, 0)
+  console.log('  video credits', items.filter(x => x.artists?.length).length,
+    'durations', items.filter(x => x.durationMs > 0).length)
+  return items.every(x => x.title && x.data?.shareUrl === 'https://music.youtube.com/watch?v=' + x.id) && items.length
+})
 await check('video share link', async () => {
   const page = await search.searchSongs('https://music.youtube.com/watch?v=' + song.id, 1, 0)
   return page.items.length === 1 && page.items[0].id === song.id

@@ -1,4 +1,4 @@
-import { type Raw, rows, positive } from './tree'
+import { type Raw, findAll, rows, positive } from './tree'
 
 // The legacy renderer is also sent as an empty ad configuration. An actual
 // slot, a service break, an enabled ad path or an unknown shape needs the UI.
@@ -18,7 +18,9 @@ function emptyForecast(item: Raw) {
   const placement = item.adPlacementRenderer
   const renderer = placement?.renderer
   const forecast = renderer?.clientForecastingAdRenderer
-  return !!forecast && typeof forecast === 'object' && !Array.isArray(forecast) &&
+  // A configured break around a forecast is still a scheduled placement.
+  return (!placement?.config || typeof placement.config === 'object' && !Object.keys(placement.config).length) &&
+    !!forecast && typeof forecast === 'object' && !Array.isArray(forecast) &&
     !Object.keys(forecast).length && Object.keys(renderer).length === 1 &&
     Object.keys(placement).every(k => ['renderer', 'config', 'trackingParams'].includes(k)) &&
     Object.keys(item).length === 1
@@ -43,4 +45,35 @@ export function live(data: Raw) {
   // displayEndscreen alone describe a polling UI, not a live transport.
   return !!(video?.isLiveContent || data.playabilityStatus?.liveStreamability) &&
     !positive(video?.lengthSeconds) && !broadcast?.endTimestamp
+}
+
+// Only a Music play button or primary watch endpoint for this exact video
+// can contribute playerParams. Never persist navigation or tracking data.
+export class PlayerHints {
+  private entries = new Map<string, { value: string, until: number }>()
+  clear() { this.entries.clear() }
+  remember(data: Raw) {
+    const until = Date.now() + 120_000
+    for (const row of findAll(data, 'musicResponsiveListItemRenderer', 'musicTwoRowItemRenderer', 'playlistPanelVideoRenderer')) {
+      const title = row.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text ?? row.title
+      const primary = row.navigationEndpoint?.watchEndpoint ?? title?.runs?.[0]?.navigationEndpoint?.watchEndpoint
+      const button = row.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
+      const overlay = button?.playNavigationEndpoint?.watchEndpoint
+      const id = row.playlistItemData?.videoId ?? row.videoId ?? primary?.videoId ?? overlay?.videoId
+      if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) continue
+      for (const watch of [overlay, primary]) {
+        const value = watch?.playerParams
+        if (watch?.videoId !== id || typeof value !== 'string' || !/^(?:[a-zA-Z0-9+/_=-]|%[a-fA-F0-9]{2}){1,1024}$/.test(value)) continue
+        this.entries.delete(id)
+        this.entries.set(id, { value, until })
+        if (this.entries.size > 96) this.entries.delete(this.entries.keys().next().value!)
+        break
+      }
+    }
+  }
+  get(id: string) {
+    const hint = this.entries.get(id)
+    if (hint && hint.until > Date.now()) return hint.value
+    this.entries.delete(id)
+  }
 }

@@ -8,7 +8,8 @@ export const enum Issue {
   Live = 918, Ads = 920, License = 921, Cipher = 922,
   AdsAndCipher = 923, ServerAbr = 924, Manifest = 925, MissingUrl = 926,
   Codec = 927, UnsafeUrl = 928, Expiry = 929, AlternateTrack = 930,
-  Headers = 931, GuestPermission = 932, MusicPermission = 933, AudioUnconfirmed = 934
+  Headers = 931, GuestPermission = 932, MusicPermission = 933, AudioUnconfirmed = 934,
+  InvalidEnvelope = 935
 }
 
 export function count(value: unknown) {
@@ -22,46 +23,65 @@ export function licensed(f: Raw) {
     f.fairPlayKeyUri || f.drmInfo || f.drmFamily || f.licenseUrl)
 }
 
-// A completed signature is data. Never load JS from a player response or
-// substitute a challenge for its answer. Preserve the original query bytes.
-type Address = { url: string, expires?: number, signedAudio: boolean }
-type Envelope = { url?: string, sig?: string, signature?: string, sp?: string }
-function envelope(raw: unknown): string | undefined {
+type Address = { url: string, expires?: number, signed: boolean, signedAudio: boolean }
+type Envelope = { url?: string, sig?: string, signature?: string, sp?: string, s?: string }
+const signaturePattern = /^[a-zA-Z0-9_.~-]{1,1024}={0,2}$/
+
+// Decode exactly one form layer. The nested URL, including n, lsig and
+// the order of its fields, belongs to the service and must not be rebuilt.
+function envelope(raw: unknown): Envelope | undefined {
   if (typeof raw !== 'string' || raw.length > 65536) return
   const parts: Envelope = {}
   try {
     for (const field of raw.split('&')) {
       const cut = field.indexOf('=')
       const name = field.slice(0, cut)
-      if (cut <= 0 || !['url', 'sig', 'signature', 'sp'].includes(name) || name in parts) return
+      if (cut <= 0 || !['url', 'sig', 'signature', 'sp', 's'].includes(name) || name in parts) return
       parts[name as keyof Envelope] = decodeURIComponent(field.slice(cut + 1).replace(/\+/g, ' '))
     }
   } catch { return }
-  const { url, sig, signature, sp } = parts
-  if (!url || sig != null && signature != null || sp != null && sp !== 'sig' && sp !== 'signature') return
-  const value = sig ?? signature
-  const signed = /[?&](?:sig|signature)=[^&]+/.test(url)
-  if (value == null) return signed ? url : undefined
-  if (signed || !/^[a-zA-Z0-9_.~-]{1,1024}={0,2}$/.test(value)) return
-  return url + '&' + (sp || 'signature') + '=' + encodeURIComponent(value)
+  if (parts.sp != null && parts.sp !== 'sig' && parts.sp !== 'signature') return
+  if (parts.sig != null && parts.signature != null) return
+  if (parts.s != null && (!parts.s || parts.sig != null || parts.signature != null)) return
+  return parts
+}
+
+function unpack(f: Raw, raw: unknown): Address | Issue {
+  const form = envelope(raw)
+  if (!form) return Issue.InvalidEnvelope
+  const base = form.url ?? f.url
+  if (!base) return Issue.InvalidEnvelope
+  const inner = validate(f, base)
+  if (typeof inner === 'number') return inner
+  if (f.url && f.url !== base) return Issue.InvalidEnvelope
+  if (form.s != null) return Issue.Cipher
+  const value = form.sig ?? form.signature
+  if (value != null && !signaturePattern.test(value)) return Issue.InvalidEnvelope
+  if (!inner.signed && !value) return Issue.InvalidEnvelope
+  // Some responses repeat the unsigned base beside the form, or supply
+  // the completed signature both inside and outside the URL.
+  if (inner.signed) {
+    if (value != null && inner.signature !== value || form.sp && form.sp !== inner.signatureName) return Issue.InvalidEnvelope
+    return inner
+  }
+  const result = validate(f, base + '&' + (form.sp || 'signature') + '=' + encodeURIComponent(value!))
+  return typeof result === 'number' || result.signed ? result : Issue.InvalidEnvelope
 }
 
 export function address(f: Raw): Address | Issue {
-  const wrapped = f.signatureCipher || f.cipher
-  if (wrapped) {
-    if (f.url) {
-      const direct = validate(f, f.url)
-      if (typeof direct !== 'number' && direct.signedAudio) return direct
-    }
-    if (f.signatureCipher && f.cipher && f.signatureCipher !== f.cipher) return Issue.Cipher
-    const ready = envelope(wrapped)
-    if (!ready || f.url && ready !== f.url) return Issue.Cipher
-    return validate(f, ready)
+  const direct = validate(f, f.url)
+  const forms = [f.signatureCipher, f.signature_cipher, f.cipher].filter(v => v != null && v !== '')
+  if (!forms.length || (typeof direct !== 'number' && direct.signedAudio)) return direct
+  const resolved = unpack(f, forms[0])
+  for (const form of forms.slice(1)) {
+    if (form === forms[0]) continue
+    const other = unpack(f, form)
+    if (typeof resolved === 'number' || typeof other === 'number' || other.url !== resolved.url) return Issue.InvalidEnvelope
   }
-  return validate(f, f.url)
+  return resolved
 }
 
-function validate(f: Raw, url: unknown): Address | Issue {
+function validate(f: Raw, url: unknown): (Address & { signature?: string, signatureName: string }) | Issue {
   if (!url) return Issue.MissingUrl
   if (typeof url !== 'string' || url.length > 16384 ||
       !/^https:\/\/(?:[a-z0-9-]+\.)+googlevideo\.com\/videoplayback\?[^"'\s#\\\x00-\x1f\x7f]+$/i.test(url)) return Issue.UnsafeUrl
@@ -75,9 +95,10 @@ function validate(f: Raw, url: unknown): Address | Issue {
       fields.set(key, cut < 0 ? '' : decodeURIComponent(part.slice(cut + 1)))
     }
   } catch { return Issue.UnsafeUrl }
-  if (fields.has('s') || fields.has('sig') && fields.has('signature')) return Issue.Cipher
+  if (fields.has('s')) return fields.get('s') ? Issue.Cipher : Issue.InvalidEnvelope
+  if (fields.has('sig') && fields.has('signature')) return Issue.InvalidEnvelope
   const signature = fields.get('sig') ?? fields.get('signature')
-  if (signature != null && !/^[a-zA-Z0-9_.~-]{1,1024}={0,2}$/.test(signature)) return Issue.Cipher
+  if (signature != null && !signaturePattern.test(signature)) return Issue.InvalidEnvelope
   const exp = fields.get('expire')
   const expires = exp == null ? undefined : Number(exp) * 1000
   if (exp != null && (!/^\d{1,12}$/.test(exp) || Number(exp) * 1000 <= Date.now() + 60_000)) return Issue.Expiry
@@ -85,7 +106,8 @@ function validate(f: Raw, url: unknown): Address | Issue {
   const mime = fields.get('mime')
   if ((mime != null && mime.toLowerCase() !== str(f.mimeType).split(';')[0].trim().toLowerCase()) ||
       (fields.has('itag') && f.itag != null && fields.get('itag') !== String(f.itag))) return Issue.UnsafeUrl
-  return { url, expires, signedAudio: !!(mime && signature && expires) }
+  return { url, expires, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
+    signed: !!signature, signedAudio: !!(mime && signature && expires) }
 }
 
 // Hold a ready response briefly across quality selection and queue look-ahead.

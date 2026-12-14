@@ -26,6 +26,7 @@ const errors: Record<Issue, [string, string?]> = {
   [Issue.Headers]: ['no-stream', 'player-headers'],
   [Issue.GuestPermission]: ['permission-denied', 'player-guest-permission'],
   [Issue.MusicPermission]: ['permission-denied', 'player-music-permission'],
+  [Issue.InvalidEnvelope]: ['no-stream', 'player-envelope'],
   [Issue.AudioUnconfirmed]: ['no-stream', 'player-unconfirmed']
 }
 
@@ -46,9 +47,9 @@ function refusal(status: Raw) {
   const message = status.errorScreen?.playerErrorMessageRenderer
   const primary = str(status.reason) || label(message?.reason)
   const secondary = label(message?.subreason)
-  const reason = primary + ' ' + secondary
+  const reason = [str(status.reason), label(message?.reason), secondary].filter(Boolean).join(' ')
   if (status.status === 'AGE_CHECK_REQUIRED' || status.status === 'CONTENT_CHECK_REQUIRED' ||
-      /verify your age|confirm your age|confirm you['’]re not a bot|年龄|年齡|机器人|機器人/i.test(reason)) return Issue.Verification
+      /verify your age|confirm your age|confirm (?:you['’]re|you are) not a bot|verify (?:that )?you(?:['’]re| are) (?:human|not a robot)|年龄|年齡|机器人|機器人|人机验证|人機驗證/i.test(reason)) return Issue.Verification
   if (status.status === 'LOGIN_REQUIRED') return Issue.Login
   if (/country|region|territor|地区|地區|国家|國家/i.test(reason)) return Issue.Region
   if (/not found|removed|已移除|已删除|已刪除/i.test(reason)) return Issue.Removed
@@ -73,11 +74,20 @@ function authorize(api: Client, data: Raw, id: string) {
   }
 }
 
-async function available(api: Client, id: string) {
+export type Verification = (api: Client, id: string) => Promise<boolean>
+
+async function available(api: Client, id: string, confirm?: () => Promise<boolean>) {
   if (!id || videoId(id) !== id) api.fail('not-found')
   let data: Raw
   try {
     data = await api.player(id)
+    api.check()
+    const status = data.playabilityStatus
+    if (confirm && str(status?.status) && status.status !== 'OK' && refusal(status) === Issue.Verification &&
+        (!data.videoDetails?.videoId || data.videoDetails.videoId === id) && await confirm()) {
+      api.check()
+      data = await api.player(id, true)
+    }
   } catch (e) {
     switch (errorCode(e)) {
       case 'invalid-response': return reject(api, Issue.Response)
@@ -100,25 +110,50 @@ async function available(api: Client, id: string) {
     tracking: str(data.playbackTracking?.videostatsPlaybackUrl?.baseUrl) }
 }
 
-export function playback(api: Client, official: OfficialPlayer): Capabilities {
+export function playback(api: Client, official: OfficialPlayer, verify?: Verification): Capabilities {
+  let noticeAfter = 0, promptAfter = 0
+  async function resolve(id: string) {
+    let prompted = false
+    try {
+      return await available(api, id, async () => {
+        // Do not share an in-flight UI promise across native invocations.
+        // Even a cancelled invocation that never settles has a bounded lock.
+        if (!verify || Date.now() < promptAfter) return false
+        prompted = true
+        promptAfter = Date.now() + 300_000
+        return verify(api, id)
+      })
+    } catch (e) {
+      api.check()
+      if ((e as Raw)?.details?.code === Issue.Verification &&
+          (prompted || Date.now() >= promptAfter) && Date.now() >= noticeAfter) {
+        noticeAfter = Date.now() + 300_000
+        const key = official.offer(id)
+        const hint = key ? ' ' + api.text('player-open') + ' ' + key : ''
+        try { api.coda.ui.toast('[913] ' + api.text('player-verify') + hint) } catch { /* optional UI */ }
+      }
+      throw e
+    }
+  }
   const reports = new Map<string, { url: string, until: number }>()
   return {
     'playback.audio@1': {
       namesOwnTiers: true,
+      ...(verify && { timeoutMs: 60_000 }),
       async qualityOptions(song): Promise<QualityOption[]> {
         const id = song.id || ''
         const { best, playable, reason, shape } = await available(api, id)
         api.check()
         if (!best.length) return reject(api, reason, shape)
         const command = !playable.length && [Issue.Ads, Issue.AdsAndCipher, Issue.Cipher, Issue.License,
-          Issue.ServerAbr, Issue.Manifest, Issue.Live, Issue.AudioUnconfirmed].includes(reason) && official.offer(id)
+          Issue.ServerAbr, Issue.Manifest, Issue.Live, Issue.InvalidEnvelope, Issue.AudioUnconfirmed].includes(reason) && official.offer(id)
         return best.map(({ quality, title, blocked }) => blocked
           ? { quality, title, restriction: explanation(api, blocked, command || undefined) } : { quality, title })
       },
       async getAudioSource(song, requested) {
         const id = song.id || ''
         reports.delete(id)
-        const { best, playable, reason, shape, tracking } = await available(api, id)
+        const { best, playable, reason, shape, tracking } = await resolve(id)
         api.check()
         if (!playable.length) return reject(api, reason, shape)
         const index = tiers.indexOf(requested)

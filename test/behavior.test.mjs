@@ -251,7 +251,7 @@ test('platform matching retains artist, album and duration from alternate song l
       videoId: 'abcdefghij3', title: 'Track 3', lengthSeconds: 'invalid', shortBylineText: { simpleText: '12,345 views' }
     } }
   ] } } }
-  const app = host(c => reply(c.path === 'search' ? results : player([audio(128000, { signatureCipher: 'private' })], { adSlots: [{}] })))
+  const app = host(c => reply(c.path === 'search' ? results : player([audio(128000, { signatureCipher: 's=private&url=' + encodeURIComponent(audio(128000).url) })], { adSlots: [{}] })))
   const capability = app.caps['playback.audio@1']
   assert.ok(!capability.foreignSongs)
   const { items } = await search(app)

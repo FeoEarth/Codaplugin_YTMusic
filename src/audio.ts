@@ -74,6 +74,7 @@ export function audio(data: Raw, android: boolean, id: string) {
     tracksWithHeaders: audio.filter(f => count(f.headers) || count(f.requiredHeaders)).length,
     streamingData: !!media, adaptiveFormats: adaptive.length, formats: regular.length, audio: audio.length,
     direct: delivery.filter(d => typeof d !== 'number').length, cipher: delivery.filter(d => d === Issue.Cipher).length,
+    invalidEnvelope: delivery.filter(d => d === Issue.InvalidEnvelope).length,
     signedAudio: delivery.filter(d => typeof d !== 'number' && d.signedAudio).length,
     drm: audio.filter(licensed).length, licenseInfos: count(media?.licenseInfos),
     ...advertising(data), serverAbrStreamingUrl: !!media?.serverAbrStreamingUrl,
@@ -107,7 +108,7 @@ export function audio(data: Raw, android: boolean, id: string) {
     (b.bitrate || 0) - (a.bitrate || 0))
   const best = tiers.map(q => tracks.find(t => t.quality === q)).filter((t): t is Track => !!t)
   const playable = best.flatMap(t => t.source ? [t.source] : [])
-  const reason = gate || [Issue.License, Issue.Cipher, Issue.Headers, Issue.Live, Issue.Manifest,
+  const reason = gate || [Issue.License, Issue.Cipher, Issue.InvalidEnvelope, Issue.Headers, Issue.Live, Issue.Manifest,
     Issue.UnsafeUrl, Issue.Expiry, Issue.AudioUnconfirmed, Issue.Codec, Issue.MissingUrl,
     Issue.Bitrate, Issue.AlternateTrack].find(n => failures.has(n)) || Issue.Formats
   return { best, playable, reason, shape: { ...shape, tiers: best.length, playable: playable.length,

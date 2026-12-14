@@ -1,4 +1,5 @@
 import type { Coda, CodaResponse, FetchInit } from '../sdk/coda'
+import { PlayerHints } from './player-context'
 import { playerTTL } from './delivery'
 import type { OAuth } from './oauth'
 import { type CookieLogin, visitorId } from './session'
@@ -42,6 +43,7 @@ type Entry = { until: number, data?: Raw, completed: number }
 type ReadOptions = { fresh?: boolean, timed?: boolean, cursor?: string, deadline?: number, cache?: 'home' | 'directory' | 'preview' }
 export class Client {
   private entries = new Map<string, Entry>()
+  private hints = new PlayerHints()
   private players = new Map<string, Entry>()
   private visitor = ''
   private nextSlot = 0
@@ -68,7 +70,7 @@ export class Client {
     this.visitor = ''
     this.invalidate()
   }
-  invalidate() { this.entries.clear(); this.players.clear() }
+  invalidate() { this.entries.clear(); this.players.clear(); this.hints.clear() }
 
   async read(path: Read, body: Raw, options: ReadOptions = {}): Promise<Raw> {
     this.check()
@@ -111,6 +113,9 @@ export class Client {
         entry.completed = Date.now()
         entry.until = entry.completed + (player ? playerTTL(result.data) : directory ? 300_000 : home ? 120_000 : 45_000)
         if (!options.timed) this.updateVisitor(result.data)
+        if (!options.timed && (path === 'search' || path === 'music/get_queue' || path === 'next' || path === 'browse')) {
+          this.hints.remember(result.data)
+        }
       }
       return result.data
     } catch (e) {
@@ -124,13 +129,14 @@ export class Client {
     if (visitor) this.visitor = visitor
   }
 
-  player(videoId: string) {
+  player(videoId: string, fresh = false) {
     // Ask for Music audio explicitly. The day number is ytmusicapi's
     // approximate player-version hint, never a media signature or entitlement.
     const signatureTimestamp = Math.floor(Date.now() / 86400000) - 1
+    const params = this.hints.get(videoId)
     return this.read('player', {
-      videoId, isAudioOnly: true, playbackContext: { contentPlaybackContext: { signatureTimestamp } }
-    }, { deadline: Date.now() + 12_000 })
+      videoId, isAudioOnly: true, ...(params && { params }), playbackContext: { contentPlaybackContext: { signatureTimestamp } }
+    }, { fresh, deadline: Date.now() + 12_000 })
   }
 
   browse(browseId: string, params?: string, fresh = false) {
@@ -304,7 +310,10 @@ export class Client {
       result = await send((await oauth.credentials(access)).access)
     }
     const { data, status } = result
-    if (this.login && !timed && signedIn(data) === false) {
+    // A refusal may itself say LOGIN_REQUIRED. Preserve its verification
+    // reason, but never deliver a guest success to a signed-in session.
+    const refusal = path === 'player' && str(data.playabilityStatus?.status) && data.playabilityStatus.status !== 'OK'
+    if (this.login && !timed && !refusal && signedIn(data) === false) {
       this.fail('auth-required', { status, reason: 'session-guest' })
     }
     if (rows(data.alerts).some(a => a.alertRenderer?.type === 'ERROR')) {

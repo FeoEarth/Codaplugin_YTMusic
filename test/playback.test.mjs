@@ -6,7 +6,7 @@ const song = { id: 'abcdefghijk' }
 const privateUrl = 'https://test.googlevideo.com/videoplayback?key=private-value'
 const aac = (overrides = {}) => ({ bitrate: 128000, mimeType: 'audio/mp4; codecs="mp4a.40.2"', url: privateUrl, ...overrides })
 const opus = aac({ mimeType: 'audio/webm; codecs="opus"', bitrate: 155000 })
-const signed = aac({ signatureCipher: 'private-signature', url: undefined })
+const signed = aac({ signatureCipher: 's=private-signature&sp=sig&url=' + encodeURIComponent(privateUrl), url: undefined })
 const ok = { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: {
   audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
 } } }
@@ -69,7 +69,7 @@ test('distinguish malformed player responses, a different video, muxed video and
 
 test('ten source calls and four quality queries for a blocked track share data but return no playable descriptor', async () => {
   const data = player([signed, { ...signed, bitrate: 64000 }, { ...signed, bitrate: 132000, isDrc: true }, {
-    ...opus, url: undefined, cipher: 'private-cipher' }], {
+    ...opus, url: undefined, cipher: signed.signatureCipher }], {
     adSlots: [{}, {}], playerAds: [{ 'private-key': 'private-text' }],
     playbackTracking: { videostatsPlaybackUrl: { baseUrl: 'https://s.youtube.com/api/stats/playback?private-hidden' } }
   })
@@ -94,7 +94,7 @@ test('ten source calls and four quality queries for a blocked track share data b
 test('protected or unusable formats have separate fail-closed diagnostics and never trigger a fallback client', async () => {
   for (const [track, code] of [
     [aac({ drmFamilies: ['private-drm'] }), 921], [aac({ fairPlayKeyUri: privateUrl }), 921],
-    [aac({ licenseInfos: [{}] }), 921], [signed, 922], [aac({ cipher: 'private-sig' }), 922],
+    [aac({ licenseInfos: [{}] }), 921], [signed, 922], [aac({ cipher: 'private-sig' }), 935],
     [aac({ url: undefined }), 926], [opus, 927], [aac({ mimeType: 'audio/mp4; codecs="mp4a.40.2, avc1"' }), 927],
     [aac({ url: 'https://test.googlevideo.com.example.com/videoplayback?private-key' }), 928],
     [aac({ url: privateUrl + '&expire=1' }), 929], [aac({ url: privateUrl + '&expire=invalid' }), 929],
@@ -372,7 +372,7 @@ test('completed direct and form signatures keep byte order, including n and perc
   assert.equal((await source(appFor(player([plain])))).url, url + '&signature=abc.xyz')
   for (const suffix of ['&s=abc', '&sig=a&sig=b', '&sp=n&sig=abc', '&sig=abc%26s%3Dother',
     '&url=bad&sig=x', '&sig=%ZZ', '&%73ig=x', '&sig=x&signature=y', '&sig=x&s=y']) {
-    await denied(appFor(player([aac({ url: undefined, signatureCipher: form + suffix })])), 922)
+    await denied(appFor(player([aac({ url: undefined, signatureCipher: form + suffix })])), suffix === '&s=abc' ? 922 : 935)
   }
   await denied(appFor(player([aac({ url: finished + '&s=challenge' })])), 922)
   await denied(appFor(player([aac({ url: finished + '&%65xpire=1' })])), 929)
@@ -441,4 +441,146 @@ test('CDN absolute expiry can invalidate a long-lived player response and the ne
   now += 7000
   await source(app)
   assert.equal(requests, 3)
+})
+
+test('delivery resolves redundant completed media signatures and rejects ambiguous envelopes and local signatures alone', async () => {
+  const url = base() + '&lsig=local'
+  const ready = url + '&sig=finished%3D'
+  const form = 'url=' + encodeURIComponent(url) + '&sig=finished%3D&sp=sig'
+  const wrapped = 'url=' + encodeURIComponent(ready)
+  const implicit = { playabilityStatus: { status: 'OK' } }
+  for (const extra of [
+    { url, signatureCipher: form }, { url, signature_cipher: 'sp=sig&sig=finished%3D' },
+    { url: undefined, signature_cipher: form }, { url: undefined, signatureCipher: form, cipher: wrapped },
+    { url: undefined, cipher: wrapped + '&sig=finished%3D&sp=sig' }
+  ]) {
+    const app = appFor(player([aac(extra)], implicit))
+    assert.equal((await source(app)).url, ready)
+    safe(app)
+  }
+  for (const extra of [
+    { url: undefined, cipher: wrapped + '&sig=other' }, { url: undefined, cipher: wrapped + '&sp=signature&sig=finished%3D' },
+    { url, signatureCipher: form + '&s=x' }, { url, cipher: 'sp=sig&sig=' },
+    { url: undefined, signature_cipher: 's=missing-url' }, { url: undefined, signature_cipher: 'url=' + encodeURIComponent(url) },
+    { url: undefined, signatureCipher: form, cipher: form.replace('finished', 'other') },
+    { url, signature_cipher: form.replace('local', 'different') }
+  ]) await denied(appFor(player([aac(extra)])), 935)
+  await denied(appFor(player([aac({ url: undefined, signature_cipher: 's=private-way&sp=sig&url=' + encodeURIComponent(url) })])), 922)
+  await denied(appFor(player([aac({ url: ready })], { adPlacements: [{ adPlacementRenderer: {
+    renderer: { clientForecastingAdRenderer: {} }, config: { adPlacementConfig: { kind: 'AD_PLACEMENT_KIND_START' } }
+  } }] })), 920)
+})
+
+const challenge = player([], { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in',
+  errorScreen: { playerErrorMessageRenderer: { reason: { runs: [{ text: 'Sign in to confirm you’re not a bot' }] },
+    subreason: { simpleText: 'private-details' }, url: 'https://invalid.example/private-value' } } } })
+const origin = 'https://music.youtube.com'
+
+test('Android confirmation clears the denied result only through a fresh, same-account, same-video player read', async () => {
+  for (const signedIn of [false, true]) {
+    const prompts = []
+    let reads = 0
+    const app = host(() => reply(++reads === 1 ? { ...challenge,
+      responseContext: { mainAppWebResponseContext: { loggedOut: true } } } : player([aac()])), {
+      platform: 'android', openWebSession: async request => {
+        prompts.push(request)
+        return { url: origin, cookies: [{ name: 'SID', value: 'private-discard', domain: 'youtube.com' }] }
+      }
+    })
+    if (signedIn) await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private-api', sid: 'private-sid', authUser: '2' })
+    await denied(app, 913, 'verification-required', options)
+    assert.equal(prompts.length, 0)
+    assert.equal((await source(app)).format, 'm4a')
+    assert.equal(prompts.length, 1)
+    assert.equal(prompts[0].url, origin + '/watch?v=' + song.id)
+    assert.deepEqual(Object.keys(prompts[0]).sort(), ['finish','title','url'])
+    assert.deepEqual(Object.keys(prompts[0].finish), ['button'])
+    assert.ok(prompts[0].finish.button && prompts[0].title)
+    assert.equal((await options(app))[0].restriction, undefined)
+    assert.equal(app.calls.length, 2)
+    for (const c of app.calls) {
+      assert.equal(c.json.videoId, song.id)
+      assert.equal(c.headers.Cookie, app.calls[0].headers.Cookie)
+      assert.equal(!!c.headers.Cookie, signedIn)
+      assert.equal(c.headers['X-Goog-AuthUser'], signedIn ? '2' : undefined)
+      assert.doesNotMatch(JSON.stringify(c), /private-discard|private-details/)
+    }
+    safe(app)
+  }
+})
+
+test('verification denial or unsupported UI preserves 913 and one redacted hint without looping or auto-opening an external page', async () => {
+  for (const lang of ['en','zh-Hans','zh-Hant']) for (const outcome of ['unsupported', 'offsite', 'still-required']) {
+    let opened = 0, prompts = 0
+    const app = host(() => reply(challenge), { platform: 'android', lang,
+      openExternal: async () => { opened++ }, openWebSession: async () => {
+        prompts++
+        if (outcome === 'unsupported') throw { code: 'permission-denied', message: 'private-error' }
+        return { url: origin + (outcome === 'offsite' ? '.example.org' : ''), cookies: [] }
+      }
+    })
+    await denied(app, 913, 'verification-required')
+    await denied(app, 913, 'verification-required')
+    assert.equal(prompts, 1)
+    assert.equal(app.calls.length, outcome === 'still-required' ? 2 : 1)
+    assert.equal(opened, 0)
+    const hints = app.logs.filter(row => row[0].startsWith('[913]'))
+    assert.equal(hints.length, 1)
+    assert.ok(hints[0][0].length <= 150)
+    const key = hints[0][0].match(/ytopen\d{6}/)[0]
+    await app.caps['search@1'].searchSongs(key, 1, 0)
+    assert.equal(opened, 1)
+  }
+})
+
+test('a browser cannot authorize a different video or account, upgrade a guest or suppress a player restriction', async () => {
+  for (const [data, code, kind] of [
+    [player([aac()], { videoDetails: { videoId: '12345678901' } }), 902, 'invalid-response'],
+    [player([aac()], { responseContext: { mainAppWebResponseContext: { loggedOut: true } } }), 910, 'auth-required'],
+    [player([signed]), 922, 'no-stream'], [player([signed], { adSlots: [{}] }), 923, 'no-stream'],
+    [player([aac()], { playabilityStatus: { status: 'UNPLAYABLE', reason: 'Premium required' } }), 911, 'membership-required']
+  ]) {
+    const app = host(() => reply(app.calls.length === 1 ? challenge : data),
+      { platform: 'android', openWebSession: async () => ({ url: origin, cookies: [] }) })
+    await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private-a', sid: 'private-b' })
+    await denied(app, code, kind)
+    assert.equal(app.calls.length, 2)
+  }
+})
+
+test('cancelled and concurrent verification cannot leak across account changes or block other callers', async () => {
+  const cancelled = host(() => reply(challenge), { platform: 'android',
+    openWebSession: async () => { throw { code: 'cancelled', message: 'private' } } })
+  await assert.rejects(source(cancelled), e => e.code === 'cancelled' && !e.message.includes('private'))
+  assert.equal(cancelled.calls.length, 1)
+  let release, signal, prompts = 0
+  const shown = new Promise(done => { signal = done })
+  const app = host(() => reply(challenge), { platform: 'android', openWebSession: () => new Promise(done => {
+    prompts++
+    release = done
+    signal()
+  }) })
+  const first = source(app)
+  await shown
+  await denied(app, 913, 'verification-required')
+  assert.equal(prompts, 1)
+  await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private-a', sid: 'private-b' })
+  release({ url: origin, cookies: [] })
+  await assert.rejects(first, e => e.code === 'cancelled')
+  assert.equal(app.calls.length, 1)
+  safe(app)
+})
+
+test('plain sign-in, signed formats and ads never prompt, and Apple and advanced builds never use business WebView', async () => {
+  for (const [data, code, kind, platform, variant] of [
+    [player([], { playabilityStatus: { status: 'LOGIN_REQUIRED' } }), 910, 'auth-required', 'android'],
+    [player([signed]), 922, 'no-stream', 'android'], [player([signed], { adSlots: [{}] }), 923, 'no-stream', 'android'],
+    [challenge, 913, 'verification-required', 'android', 'import'], [challenge, 913, 'verification-required', 'ios'],
+    [challenge, 913, 'verification-required', 'macos']
+  ]) {
+    let prompts = 0
+    const app = host(() => reply(data), { platform, variant, openWebSession: () => { prompts++ } })
+    await denied(app, code, kind)
+    assert.equal(prompts, 0)
+  }
 })

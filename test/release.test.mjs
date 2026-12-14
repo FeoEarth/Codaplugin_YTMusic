@@ -93,7 +93,7 @@ test('localized risk notices cover service terms, accounts and playback and the 
       assert.match(text, key)
     }
     const table = JSON.parse(app.file('locales/' + lang + '.json'))
-    for (const issue of ['live', 'ads', 'drm', 'cipher', 'ads-cipher', 'manifest', 'unconfirmed']) {
+    for (const issue of ['live', 'ads', 'drm', 'cipher', 'ads-cipher', 'manifest', 'unconfirmed', 'envelope']) {
       const line = '[923] ' + table['player-open'] + ' ytopen123456 · ' + table['player-' + issue]
       assert.ok(line.length <= 120, lang + ': ' + issue)
     }

@@ -35,7 +35,7 @@ function syncBridge(name, args) {
     default: throw new Error('Unhandled sync ' + name)
   }
 }
-let denyWeb = false, lastToast = ''
+let denyWeb = false, lastToast = '', challenge = false, prompts = 0
 let missingList = false, blockedPlayer = false, finiteVideo = false, opened = 0
 let response, partialLogin = false, noHandle = false, selected = false, dropSearch = false, searchSent
 const encoded = () => typeof response === 'string' ? response : JSON.stringify(response)
@@ -46,7 +46,12 @@ function asyncBridge(name, key, args) {
     response = fixture.cookies.slice(1)
     result = android ? 'e30=' : encoded()
   } else if (!importing && name === 'ui.webSession') {
-    result = fixture.web(setup.device.platform, args[0])
+    if (challenge) {
+      if (!android || args[0].url !== 'https://music.youtube.com/watch?v=abcdefghij0' ||
+          !args[0].finish.button || args[0].cookies) throw Error('invalid verification')
+      prompts++
+      result = { url: 'https://music.youtube.com', cookies: [] }
+    } else result = fixture.web(setup.device.platform, args[0])
     if (partialLogin) result.cookies = result.cookies.slice(-1)
   }
   else if (name === 'ui.openExternal') {
@@ -63,7 +68,9 @@ function asyncBridge(name, key, args) {
       searchSent()
       return // the native request will never call this invocation back
     }
-    if (finiteVideo && init.url.includes('/player?')) {
+    if (challenge && !prompts && init.url.includes('/player?')) {
+      response = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } }
+    } else if (finiteVideo && init.url.includes('/player?')) {
       const url = 'https://test.googlevideo.com/videoplayback?mime=audio%2Fmp4&expire=' + (Math.floor(Date.now()/1000) + 3600)
       response = {
         videoDetails: { videoId: body.videoId, lengthSeconds: '180' },
@@ -73,7 +80,7 @@ function asyncBridge(name, key, args) {
       }
     } else if (blockedPlayer && init.url.includes('/player?')) {
       response = { playabilityStatus: { status: 'OK' }, adSlots: [{}], streamingData: { adaptiveFormats: [
-        { mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128000, signatureCipher: 'sensitive-signature' }
+        { mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128000, signatureCipher: 's=sensitive-signature&url=' + encodeURIComponent('https://test.googlevideo.com/videoplayback?id=test') }
       ] } }
     } else if (noHandle && body.browseId === 'FEmusic_liked_albums') {
       response = { responseContext: { mainAppWebResponseContext: { loggedOut: false } },
@@ -190,6 +197,12 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     finiteVideo = true
     const resolved = await invoke('playback.audio@1', 'getAudioSource', [{ id: '12345678901' }, 'higher'])
     if (resolved.format !== 'm4a' || !resolved.url.endsWith('&sig=ready')) throw Error('signed VOD')
+    if (android && !importing) {
+      challenge = true
+      const fresh = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'abcdefghij0' }, 'higher'])
+      if (prompts !== 1 || fresh.format !== 'm4a') throw Error('verification handoff')
+      challenge = false
+    }
     finiteVideo = false
     if (android) {
       const sent = new Promise(resolve => { searchSent = resolve })

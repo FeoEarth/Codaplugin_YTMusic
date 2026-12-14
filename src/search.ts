@@ -1,9 +1,9 @@
-import type { Capabilities } from '../sdk/coda'
+import type { Capabilities, Song } from '../sdk/coda'
 import type { Client } from './client'
 import { type Collection, parseItems, videoId } from './items'
 import type { OfficialPlayer } from './official'
 import { collect, page, shelf, token } from './pages'
-import { findAll, first, label, str } from './tree'
+import { errorCode, findAll, first, label, str } from './tree'
 
 const videos = 'EgWKAQIQAWoMEA4QChADEAQQCRAF'
 const videoPrefix = /^(?:video|mv|视频|影片)[:：]\s*/i
@@ -27,15 +27,34 @@ function linkId(input: string) {
 }
 
 export function search(api: Client, official: OfficialPlayer): Capabilities {
-  async function lookup(ids: string[]) {
+  async function lookup(ids: string[], deadline?: number) {
     const found = []
     for (let i = 0; i < ids.length; i += 50) {
       const videoIds = ids.slice(i, i + 50)
-      const result = await api.read('music/get_queue', { videoIds })
+      const result = await api.read('music/get_queue', { videoIds }, { deadline })
       if (!Array.isArray(result.queueDatas)) api.fail('invalid-response')
       found.push(...parseItems(result.queueDatas).songs.filter(s => videoIds.includes(s.id)))
     }
     return found
+  }
+
+  async function completeVideos(songs: Song[], deadline: number) {
+    const missing = songs.filter(s => !s.durationMs || !s.artists.length).slice(0, 10)
+    if (!missing.length || deadline - Date.now() < 400) return
+    try {
+      const details = await lookup(missing.map(s => s.id), Math.min(deadline, Date.now() + 1800))
+      api.check()
+      for (const song of missing) {
+        const detail = details.find(d => d.id === song.id)
+        if (!detail) continue
+        if (!song.durationMs && detail.durationMs) song.durationMs = detail.durationMs
+        if (!song.artists.length && detail.artists.length) song.artists = detail.artists
+      }
+    } catch (e) {
+      api.check()
+      if (!['network', 'timeout', 'not-found', 'invalid-response'].includes(errorCode(e))) throw e
+      // Keep valid search rows unchanged if the optional queue lookup fails.
+    }
   }
 
   function query<K extends keyof Collection>(kind: K) {
@@ -57,11 +76,15 @@ export function search(api: Client, official: OfficialPlayer): Capabilities {
       }
       const deadline = Date.now() + 15_000
       const load = (params: string) => api.read('search', { query: text, params }, { deadline })
+      let videoResults = video
       let initial = await load(video ? videos : filters[kind])
       // Preserve song ranking, latency and cursor on normal hits. Only a
       // genuine, empty result can start a separate video result set.
       if (kind === 'songs' && !video && !shelf(initial) &&
-          first(initial, 'musicNoResultsRenderer')) initial = await load(videos)
+          first(initial, 'musicNoResultsRenderer')) {
+        videoResults = true
+        initial = await load(videos)
+      }
       const { items, more } = await collect<Item>(api, 'search', initial, data => {
         const block = shelf(data)
         if (!block && !first(data, 'messageRenderer', 'musicNoResultsRenderer', 'didYouMeanRenderer',
@@ -70,7 +93,9 @@ export function search(api: Client, official: OfficialPlayer): Capabilities {
         if (block && !values.length && first(block, 'musicResponsiveListItemRenderer')) api.fail('invalid-response')
         return { values, next: block ? token(block) : '' }
       }, offset + limit, x => x.id, undefined, deadline)
-      return page(items, offset, limit, more)
+      const result = page(items, offset, limit, more)
+      if (videoResults) await completeVideos(result.items as Song[], deadline)
+      return result
     }
   }
   return {

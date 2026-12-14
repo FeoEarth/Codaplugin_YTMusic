@@ -2,7 +2,7 @@
   "coda": 1,
   "id": "youtube-music",
   "name": "YouTube Music",
-  "version": "1.2.6",
+  "version": "1.2.7",
   "author": "FeoEarth",
   "description": {
     "zh-Hans": "非官方 YouTube Music，支持音乐库、歌词和公开视频搜索。部分曲目需用官方播放器。",
@@ -31,9 +31,9 @@
       "coda.home@1", "coda.charts@1", "coda.browse@1", "coda.comments@1"
     ],
     "enableNotice": {
-      "zh-Hans": "使用非官方接口可能违反服务条款，触发账号风控或限制。可用游客模式。部分音频、广告和直播需用官方播放器。Android 登录报 744 时，在权限管理 → 高级网络设置单独开启 www.youtube.com 并保存。",
-      "zh-Hant": "使用非官方介面可能違反服務條款，觸發帳號安全審查或限制。可用訪客模式。部分音訊、廣告和直播需用官方播放器。Android 登入出現 744 時，在權限管理 → 進階網路設定單獨開啟 www.youtube.com 並儲存。",
-      "en": "Unofficial API use may violate the Terms of Service and trigger account checks or restrictions. Guest mode is available. Some tracks, ads and live streams require the official player. For Android error 744, enable only www.youtube.com in Advanced network settings and save."
+      "zh-Hans": "使用非官方接口可能违反服务条款，触发人机验证、账号风控或限制。游客也可能需要验证。部分音频、广告和直播需用官方播放器。Android 登录报 744 时，在权限管理 → 高级网络设置单独开启 www.youtube.com 并保存。",
+      "zh-Hant": "使用非官方介面可能違反服務條款，觸發人機驗證、帳號安全審查或限制。訪客也可能需要驗證。部分音訊、廣告和直播需用官方播放器。Android 登入出現 744 時，在權限管理 → 進階網路設定單獨開啟 www.youtube.com 並儲存。",
+      "en": "Unofficial API use may violate the Terms of Service and trigger account restrictions or verification, even for guests. Some tracks, ads and live streams require the official player. For Android error 744, enable only www.youtube.com in Advanced network settings and save."
     }
   }]
 }

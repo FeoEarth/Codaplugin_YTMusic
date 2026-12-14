@@ -26,24 +26,28 @@ function sample({ url, format }) {
   const media = out?.subarray(0, -7)
   console.log('  CDN', format, 'CONNECT', connect, 'HTTP', status, 'curl', chunk.status)
   if (!codes || chunk.status !== 0 || ![200, 206].includes(status) || !media.length) return false
+  reads++
   const pcm = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe', '-f',
     format === 'm4a' ? 'mov' : 'matroska', '-i', 'pipe:0', '-map', '0:a:0', '-t', '3',
     '-ac', '1', '-ar', '48000', '-f', 's16le', 'pipe:1'], { input: media, stdio, timeout: 9000 })
   const frames = (pcm.stdout?.length || 0) / 2
   const valid = pcm.status === 0 && frames >= 96000 && pcm.stdout.some(x => x)
   console.log('  media bytes', media.length, 'mono frames', frames, 'decode', valid)
+  if (valid) decodes++
   if (!valid || !render) return valid
   const play = spawnSync('ffplay', ['-v', 'quiet', '-autoexit', '-nodisp', '-f', 's16le', '-ar', '48000', '-i', 'pipe:0'],
     { input: pcm.stdout, stdio, timeout: 9000 })
   console.log('  ffplay exit', play.status)
+  if (play.status === 0) outputs++
   return play.status === 0
 }
 
 const platform = process.env.YTM_PLATFORM || 'android'
 if (!['android', 'ios', 'macos'].includes(platform)) throw Error('Use android, ios or macos')
-let calls = 0, matches = 0, resolved = 0, attempts = 0, decoded = false
+let calls = 0, matches = 0, resolved = 0, attempts = 0
+let reads = 0, decodes = 0, outputs = 0
 const app = host(async call => {
-  if (!['search', 'player'].includes(call.path)) throw Error()
+  if (!['search', 'music/get_queue', 'player'].includes(call.path)) throw Error()
   const { data, status } = await guest(call)
   if (call.path === 'player') {
     calls++
@@ -52,7 +56,7 @@ const app = host(async call => {
     const matched = details?.videoId === call.json.videoId
     if (matched) matches++
     console.log('Player', calls, 'HTTP', status, 'OK', statusOK, 'matched', matched,
-      'poll', !!data?.playabilityStatus?.liveStreamability, 'finite', !!Number(details?.lengthSeconds),
+      'params', !!call.json.params, 'poll', !!data?.playabilityStatus?.liveStreamability, 'finite', !!Number(details?.lengthSeconds),
       'slots', data?.adSlots?.length || 0, 'breaks', data?.adPlacements?.length || 0)
     if (statusOK && (!matched || call.json.context.client.clientName !== 'WEB_REMIX' || !call.json.isAudioOnly)) throw Error()
   }
@@ -66,22 +70,23 @@ try {
   for (const song of items) {
     const start = Date.now()
     try {
+      // Exercise the host's actual source member first. Quality lookups
+      // intentionally have no UI and can stop before source resolution.
+      const track = await audio.getAudioSource(song, 'exhigh')
       const options = await audio.qualityOptions(song)
       const permitted = options.filter(o => !o.restriction)
-      if (!permitted.length) {
-        console.log('  restricted', options.length, Number(options[0]?.restriction?.match(/^\[(9\d\d)\]/)?.[1]) || 0)
-        continue
-      }
-      const track = await audio.getAudioSource(song, permitted.at(-1).quality)
       if (!permitted.some(o => o.quality === track.quality)) throw Error()
       resolved++
       console.log('  eligible tiers', permitted.length, 'resolution ms', Date.now() - start)
       attempts++
-      decoded = sample(track)
-      if (decoded || attempts >= 3) break
+      if (sample(track) || attempts >= 3) break
     } catch (e) {
       if (!['no-stream', 'membership-required', 'region-blocked', 'auth-required', 'verification-required', 'refused'].includes(e.code)) throw e
       console.log('  limited', Number(e.details?.code) || 0)
+      if (e.code === 'verification-required') {
+        console.log('  verification notice', app.logs.some(row => row[0].startsWith('[913]')))
+      }
+      if (['auth-required', 'verification-required', 'refused', 'region-blocked'].includes(e.code)) break
     }
   }
 } catch {
@@ -90,6 +95,7 @@ try {
 } finally {
   app.dispose()
   console.log('Player requests', calls, 'matched', matches, 'descriptors', resolved, 'media requests', attempts,
-    render ? 'decoded and ffplay completed' : 'decoded', decoded)
-  if (!decoded && !process.exitCode) process.exitCode = 2
+    'non-empty reads', reads, 'PCM decodes', decodes, 'ffplay completions', render ? outputs : 'not requested')
+  console.log('Coda audio output untested')
+  if ((!decodes || render && !outputs) && !process.exitCode) process.exitCode = 2
 }

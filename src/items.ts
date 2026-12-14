@@ -7,6 +7,7 @@ export const pageType = (ep: any): string =>
   str(ep?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType)
 
 function duration(value: string) {
+  value = value.replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/：/g, ':').trim()
   if (!/^\d{1,3}:[0-5]\d(?::[0-5]\d)?$/.test(value)) return undefined
   return value.split(':').reduce((total, n) => total * 60 + Number(n), 0) * 1000
 }
@@ -16,7 +17,8 @@ function duration(value: string) {
 function songDuration(row: Raw, info: Raw[]) {
   const fixed = rows(row.fixedColumns).map(c => c.musicResponsiveListItemFixedColumnRenderer?.text)
   for (const field of [row.lengthText, ...fixed, ...info]) {
-    const ms = duration(label(field)) || rows(field?.runs).map(run => duration(str(run.text))).find(Boolean)
+    const ms = duration(label(field).split(/\s+[•·]\s+/).pop()!) ||
+      rows(field?.runs).map(run => run.navigationEndpoint ? undefined : duration(str(run.text))).find(Boolean)
     if (ms) return ms
   }
   const seconds = row.lengthSeconds
@@ -41,11 +43,16 @@ function plainArtist(field: Raw | undefined) {
 
 export function credits(runs: Raw[]): ArtistCredit[] {
   const names: ArtistCredit[] = []
+  const seen = new Set<string>()
   for (const run of runs) {
     const ep = run.navigationEndpoint?.browseEndpoint
     const name = str(run.text)
     if (name && (/^UC/.test(ep?.browseId) || /_ARTIST$/.test(pageType(ep)))) {
-      names.push({ name, id: str(ep.browseId) || undefined })
+      const id = str(ep.browseId)
+      const key = id || name
+      if (seen.has(key)) continue
+      seen.add(key)
+      names.push({ name, id: id || undefined })
     }
   }
   return names
@@ -70,7 +77,7 @@ export function parseItems(root: unknown, library?: 'albums' | 'artists'): Colle
     const browse = library === 'albums' && titleBrowse ? titleBrowse : endpoint?.browseEndpoint ?? titleBrowse
     const id = str(browse?.browseId)
     const type = pageType(browse)
-    const info = [...flex.slice(1), r.longBylineText || r.shortBylineText || r.subtitle].filter(Boolean)
+    const info = [...flex.slice(1), r.longBylineText, r.shortBylineText, r.subtitle].filter(Boolean)
     const runs = info.flatMap(c => rows(c.runs))
     const coverUrl = cover(r)
     const artists = credits(runs)
@@ -103,7 +110,8 @@ export function parseItems(root: unknown, library?: 'albums' | 'artists'): Colle
       result.songs.push({
         id: vid, title, coverUrl, durationMs, artists: artists.length ? artists : plainArtist(info[0]),
         album: rec ? { id: rec.navigationEndpoint.browseEndpoint.browseId, name: str(rec.text) } : undefined,
-        data: set ? { setVideoId: set } : undefined
+        // Explicit share links contain only the canonical, public video ID.
+        data: { shareUrl: 'https://music.youtube.com/watch?v=' + vid, ...(set && { setVideoId: set }) }
       })
     }
   }
