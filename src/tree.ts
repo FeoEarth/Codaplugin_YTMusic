@@ -58,5 +58,6 @@ export function positive(value: unknown): number | undefined {
 }
 
 export function errorCode(e: unknown): string {
-  return str((e as Raw)?.code)
+  const code = str((e as Raw)?.code)
+  return code === 'permission' ? 'permission-denied' : code
 }

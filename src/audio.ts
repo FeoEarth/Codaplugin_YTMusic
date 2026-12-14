@@ -9,11 +9,11 @@ export const enum Issue {
   Live = 918, Ads = 920, License = 921, Cipher = 922,
   AdsAndCipher = 923, ServerAbr = 924, Manifest = 925, MissingUrl = 926,
   Codec = 927, UnsafeUrl = 928, Expiry = 929, AlternateTrack = 930,
-  Headers = 931
+  Headers = 931, GuestPermission = 932, MusicPermission = 933
 }
 
 export const tiers: Quality[] = ['standard', 'higher', 'exhigh']
-type Track = { quality: Quality, title: string, bitrate: number, drc: boolean,
+type Track = { quality: Quality, title: string, bitrate: number, drc: boolean, estimated: boolean,
   source?: AudioSource & { quality: Quality }, blocked?: Issue }
 
 function quality(f: Raw, bitrate: number): Quality {
@@ -41,7 +41,7 @@ function address(f: Raw) {
   if (count(f.requiredHeaders) || count(f.headers)) return Issue.Headers
   if (!f.url) return Issue.MissingUrl
   // The host receives the unmodified URL, never cookies, keys or custom headers.
-  if (typeof f.url !== 'string' ||
+  if (typeof f.url !== 'string' || f.url.length > 16384 ||
       !/^https:\/\/(?:[a-z0-9-]+\.)+googlevideo\.com\/videoplayback\?[^\s#\\\x00-\x1f\x7f]+$/i.test(f.url)) return Issue.UnsafeUrl
   const expiry = f.url.match(/[?&]expire=([^&]*)/g)
   if (expiry) {
@@ -55,19 +55,27 @@ function codec(mime: string) {
   if (/^audio\/webm\s*;/i.test(mime) && /;\s*codecs\s*=\s*"?opus"?\s*(?:;|$)/i.test(mime)) return 'Opus'
 }
 
+// InnerTube sends byte lengths and durations as decimal strings. Reject
+// coercions (booleans, arrays, etc.) before estimating an average rate.
+function metric(value: unknown) {
+  if (typeof value === 'number' || typeof value === 'string' && /^\d{1,16}$/.test(value)) return positive(value)
+}
+
 function analyze(f: Raw, android: boolean, gate: Issue | 0): Track | Issue {
   if (f.audioTrack?.audioIsDefault === false || f.audioTrack?.audioIsDefault === 'false') return Issue.AlternateTrack
   const format = codec(str(f.mimeType))
   if (!format) return Issue.Codec
-  const bitrate = positive(f.averageBitrate) ?? positive(f.bitrate)
+  const size = metric(f.contentLength), durationMs = metric(f.approxDurationMs)
+  const reported = metric(f.averageBitrate) ?? metric(f.bitrate)
+  const bitrate = reported ?? (size && durationMs && positive(Math.round(size / durationMs * 8000)))
   if (!bitrate) return Issue.Bitrate
-  const title = format + ' ' + Math.round(bitrate / 1000) + ' kbps'
+  const title = format + (reported ? ' ' : ' ≈') + Math.round(bitrate / 1000) + ' kbps'
   const tier = quality(f, bitrate)
-  const track = { title, bitrate, quality: tier, drc: f.isDrc === true }
+  const track = { title, bitrate, quality: tier, drc: f.isDrc === true, estimated: !reported }
   const blocked = gate || address(f) || (format === 'Opus' && !android ? Issue.Codec : 0)
   if (blocked) return { ...track, blocked }
   return { ...track, source: { url: f.url, bitrate, title, quality: tier, format: format === 'AAC' ? 'm4a' : 'opus',
-    size: positive(f.contentLength), durationMs: positive(f.approxDurationMs) } }
+    size, durationMs } }
 }
 
 // Inspect the actual formats even when ads prevent playback. Only counts
@@ -116,5 +124,6 @@ export function audio(data: Raw, android: boolean) {
   const playable = best.flatMap(t => t.source ? [t.source] : [])
   const reason = gate || [Issue.License, Issue.Cipher, Issue.Headers, Issue.UnsafeUrl, Issue.Expiry,
     Issue.Codec, Issue.MissingUrl, Issue.Bitrate, Issue.AlternateTrack].find(n => failures.has(n)) || Issue.Formats
-  return { best, playable, reason, shape }
+  return { best, playable, reason, shape: { ...shape, tiers: best.length, playable: playable.length,
+    restricted: best.length - playable.length, estimated: best.filter(t => t.estimated).length } }
 }

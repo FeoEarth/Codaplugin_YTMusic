@@ -1,10 +1,19 @@
 # 登录宿主协议限制
 
-本报告针对 YouTube Music 1.2.3。宿主源码和预加载脚本仅读取，所有修改均在独立插件仓库。1.2.2 的业务码 `736` 表明 `webLogin` 已经通过本地 Cookie 配对检查，读取了活动账号头，随后在频道列表中没有认出账号条目。此码不能确定具体缺失的字段，也不能证明 WebView 已完成全部加载。
+本报告针对 YouTube Music 1.2.4。宿主源码和预加载脚本仅读取，所有修改均在独立插件仓库。1.2.2 的业务码 `736` 表明 `webLogin` 已经通过本地 Cookie 配对检查，读取了活动账号头，随后在频道列表中没有认出账号条目。此码不能确定具体缺失的字段，也不能证明 WebView 已完成全部加载。
 
 ## Android 兼容宿主
 
-检查版本为 `FeoEarth/Coda_Android` 的 `d4de5ea`。
+检查版本为 [FeoEarth/Coda_Android `d4de5ea`](https://github.com/FeoEarth/Coda_Android/tree/d4de5ea336b63f95f4afe8543819e98cb277f088/app/src/main/java/org/feoearth/coda/plugins)。
+
+### 域名声明与升级授权
+
+- `PluginBatch.kt` 和 `NetworkTargets.kt` 中的 `retained` 保留旧授权与新清单的交集。1.2.2 升级到 1.2.3 后，`www.youtube.com` 可以已声明但未被授权。1.2.4 没有新增域名，重复升级也不会自动打开开关。
+- `PluginManifest`、`PluginRecord` 分别检查声明和授权。精确的 `youtube.com` 不匹配 `www.youtube.com`。`PluginNetworkPolicy` 还会检查具体 HTTPS 地址的公网访问策略，地址上的拒绝优先。宿主可以在 HTTP 请求前拦截访问，已声明的域名被关闭时不一定出现新的授权弹窗。
+- `LoginFeedback.kt` 将权限错误转换为统一说明并保留业务码和权限入口。`PluginPermissionEditor.kt` 提供单域名开关，`PluginDetails.kt` 在页面顶部保存。SDK 没有读取当前域名授权或主动申请单个域名的接口。插件沿用宿主的 `permission-denied`，在首次登录失败时尝试用 `ui.toast` 提示具体域名。后台验证遇到权限拒绝返回 `unknown`，不将会话判为失效。[单独授权步骤](LOGIN.md#android-登录报-744)
+- 1.2.3 的两次真机失败均在两次音乐站点 HTTP 200 之后，出现「网络地址授权」拦截及 `744`。导出记录未保留被拦截的域名。根据请求顺序、清单变化和宿主的授权逻辑，最可能缺少 `www.youtube.com` 的授权。1.2.4 按实际请求目的地区分 `744` 与 `748`，无需从先前的 HTTP 状态推断。
+
+### 隔离网页登录
 
 - **完成条件与返回名单共用同一参数。** `LoginDestination` 与 `PluginWebClient` 把 `finish.cookie` 用作返回名单。页面可见以及后续轮询时，只要初始站点有任一符合条件的非空记录，宿主即可关闭窗口。名单内其余记录可能还未写入。手动完成只返回空列表，且无法与 Cookie 条件组合成「全部就绪后再确认」。URL 前缀完成同样拿不到该会话的 Cookie。
 - **最终导航信息有限。** 回调只给初始站点的源地址，无法据此判断当前页已返回音乐站点或读取最终 URL 内的账号序号。`openWebSession` 不提供页面脚本执行、延迟收取或补读该隔离会话的能力。窗口关闭后等待几秒也不会改变已交回的快照。
@@ -16,9 +25,9 @@
 
 `PluginWebClient` 对主页面错误和子资源错误分别处理。子资源失败会记录 `ResourceError` 或相应的 HTTP 状态。主页面出错才会进入相应的加载失败处理。`PluginWebActivity` 还会把网页控制台中的脚本报错归类。某个脚本加载失败可能影响登录页，但仅靠域名或控制台错误无法确认影响范围。
 
-登录使用原生隔离窗口。插件网络域名名单控制插件请求和可交付的登录记录，无法修复网页内部的静态资源加载。1.2.3 没有增加 gstatic 域名授权、注入脚本或修改 WebView 安全策略。云端公开的 `www.gstatic.com/generate_204` 返回 204，仅说明这一个测试地址在云端可达。没有复现设备上的具体资源异常。
+登录使用原生隔离窗口。插件网络域名名单控制插件请求和可交付的登录记录，无法修复网页内部的静态资源加载。此次没有增加 gstatic 域名授权、注入脚本或修改 WebView 安全策略。两次 `744` 之前虽有网页资源错误，窗口返回后仍进入了账号菜单和频道查询阶段。没有证据表明子资源失败导致了此次权限拦截。
 
-使用支持 Cookie 元数据的 WebView 时，宿主可传回父域信息。旧版 Android WebView 回退到只有名称和值的列表，宿主会按初始站点还原作用域。此时插件只在音乐站点使用该组凭据。1.2.3 在明确获知父域的情况下才使用 `www.youtube.com` 核对频道。
+使用支持 Cookie 元数据的 WebView 时，宿主可传回父域信息。旧版 Android WebView 回退到只有名称和值的列表，宿主会按初始站点还原作用域。此时插件只在音乐站点使用该组凭据。插件在明确获知父域的情况下才使用 `www.youtube.com` 核对频道。
 
 ## Apple 原版宿主
 
@@ -33,6 +42,6 @@
 
 ## 播放与诊断
 
-SDK v1 的 `AudioSource` 交付单一媒体地址。没有 YouTube 官方播放器、广告播放流程、额外请求头或 YouTube DRM 许可证交换接口。`QualityOption.restriction` 可说明已识别档位的限制。Android 的 `PluginAudio.kt` 会读出这一属性。实际可播放性还取决于宿主媒体访问策略与设备解码器。
+SDK v1 的 `AudioSource` 交付单一媒体地址。没有 YouTube 官方播放器、广告播放流程、额外请求头或 YouTube DRM 许可证交换接口。`QualityOption.restriction` 可说明已识别档位的限制。Android 的 `PluginAudio.kt` 会读出这一属性。插件对齐 `PluginMedia.kt` 的 16,384 字符媒体地址上限。实际可播放性还取决于宿主媒体访问策略与设备解码器。`932` 和 `933` 仅覆盖插件查询播放信息时的权限拦截。交付地址后的媒体加载由宿主管理，SDK 没有向插件回传具体网络和解码故障。
 
 `SourceError.details` 可以携带脱敏结构计数，Android 文本导出只保留固定摘要字段。插件把最有用的结构特征编码到三位业务码，详见[对照表](DIAGNOSTICS.md)。SDK 没有向插件开放写入诊断文件的接口。成功返回音质列表时，受限档位在 `restriction` 中标明原因，宿主可能只记录一次成功调用。

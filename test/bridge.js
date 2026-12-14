@@ -30,10 +30,12 @@ function syncBridge(name, args) {
     case 'timer':
       if (args[1] < 1000) Promise.resolve().then(() => turn('timer', [args[0]]))
       return
-    case 'clearTimer': case 'log': case 'ui.toast': return
+    case 'ui.toast': lastToast = args[0]; return
+    case 'clearTimer': case 'log': return
     default: throw new Error('Unhandled sync ' + name)
   }
 }
+let denyWeb = false, lastToast = ''
 let missingList = false, blockedPlayer = false
 let response, partialLogin = false, noHandle = false, selected = false, dropSearch = false, searchSent
 const encoded = () => typeof response === 'string' ? response : JSON.stringify(response)
@@ -67,6 +69,12 @@ function asyncBridge(name, key, args) {
     } else if (noHandle && init.url.includes('/account/accounts_list')) {
       if (!init.url.startsWith('https://www.youtube.com/') || body.context.client.clientName !== 'WEB' ||
           init.headers['X-YouTube-Client-Name'] !== '1') throw Error('switcher request')
+      if (denyWeb) {
+        Promise.resolve().then(() => turn('reply', [key, false, {
+          code: 'permission-denied', message: 'sensitive-origin', details: { status: 403 }
+        }]))
+        return
+      }
       response = missingList ? { responseContext: { mainAppWebResponseContext: { loggedOut: false } },
         selectText: { simpleText: 'sensitive-name' } } : { onResponseReceivedActions: [{ updateChannelSwitcherPageAction: { page: { channelSwitcherPageRenderer: { contents: [
         { accountItemRenderer: { accountName: { simpleText: 'Example' }, isSelected: selected, serviceEndpoint: {
@@ -102,6 +110,14 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
           JSON.stringify(observed?.details).includes('test-sid')) throw Error('lost exportable diagnostic')
       partialLogin = false
       noHandle = true
+      denyWeb = true
+      observed = null
+      lastToast = ''
+      try { await invoke('auth@1', 'webLogin', []) } catch (error) { observed = error }
+      if (observed?.code !== 'permission-denied' || observed.details?.code !== 744 ||
+          observed.details?.status !== undefined || JSON.stringify(observed).includes('sensitive-origin') ||
+          (android && !lastToast.startsWith('744 · www.youtube.com'))) throw Error('lost permission recovery')
+      denyWeb = false
       missingList = true
       observed = null
       try { await invoke('auth@1', 'webLogin', []) } catch (error) { observed = error }
@@ -119,6 +135,11 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
       if (!/^ytm-[a-f0-9]{64}$/.test(verified.credentials.userid)) throw Error('selected identity unavailable')
       const profile = await invoke('auth@1', 'getProfile', [verified.credentials])
       if (profile.userId !== verified.credentials.userid) throw Error('profile mismatch')
+      await invoke('auth@1', 'restoreSession', [verified.credentials])
+      if (await invoke('auth@1', 'validate', [verified.credentials]) !== 'valid') throw Error('session not restored')
+      const playlists = await invoke('library@1', 'getUserPlaylists', [])
+      if (!playlists.some(list => list.id === 'PLone')) throw Error('private library unavailable')
+      await invoke('auth@1', 'logout', [])
       noHandle = false
     }
     blockedPlayer = true
@@ -145,6 +166,6 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
       if (next?.items?.length !== 1) throw Error('search after cancellation')
     }
     turn('deactivate', [])
-    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure') + ', playback restrictions')
+    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure + permission recovery') + ', playback restrictions')
   })
   .catch(e => print('FAIL', e.code, e.message, e.stack))

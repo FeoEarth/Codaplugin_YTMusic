@@ -21,7 +21,9 @@ const errors: Record<Issue, [string, string?]> = {
   [Issue.Manifest]: ['no-stream', 'player-manifest'], [Issue.MissingUrl]: ['no-stream'],
   [Issue.Codec]: ['no-stream', 'player-codec'], [Issue.UnsafeUrl]: ['no-stream', 'player-address'],
   [Issue.Expiry]: ['no-stream', 'player-expiry'], [Issue.AlternateTrack]: ['no-stream', 'player-track'],
-  [Issue.Headers]: ['no-stream', 'player-headers']
+  [Issue.Headers]: ['no-stream', 'player-headers'],
+  [Issue.GuestPermission]: ['permission-denied', 'player-guest-permission'],
+  [Issue.MusicPermission]: ['permission-denied', 'player-music-permission']
 }
 
 function explanation(api: Client, code: Issue) {
@@ -68,6 +70,12 @@ async function available(api: Client, id: string) {
       case 'auth-required': return reject(api, Issue.Login)
       case 'region-blocked': return reject(api, Issue.Region)
       case 'forbidden': return reject(api, Issue.Denied)
+      case 'permission-denied': {
+        const target = (e as Raw)?.details?.target
+        if (target === 'guest') return reject(api, Issue.GuestPermission)
+        if (target === 'music') return reject(api, Issue.MusicPermission)
+        throw e
+      }
       case 'not-found': return reject(api, Issue.Removed)
       default: throw e
     }

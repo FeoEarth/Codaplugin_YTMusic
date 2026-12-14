@@ -205,7 +205,15 @@ export class Client {
       } catch (e) {
         this.check()
         const code = errorCode(e)
-        if (code === 'cancelled' || code === 'permission-denied') this.fail(code)
+        if (code === 'cancelled') this.fail(code)
+        // A host grant is a user decision. Never retry it or change origins.
+        if (code === 'permission-denied') {
+          // Tag the actual request locally. Never forward a bridge exception,
+          // URL, or reported status as evidence of a service response.
+          const target = url.startsWith(webOrigin + '/') ? 'web' : url.startsWith(origin + '/') ? 'music' :
+            url.startsWith(guestAPI + '/') ? 'guest' : 'other'
+          this.fail('permission-denied', { target })
+        }
         if (code === 'timeout') this.fail('timeout', { code: 821 })
         if (retry && !attempt) { await wait(350); continue }
         this.fail('network')

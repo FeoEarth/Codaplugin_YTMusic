@@ -1,5 +1,5 @@
 import type { Profile } from '../sdk/coda'
-import { accountIds, accountItems, accountRenderers, responseKey } from './account'
+import { accountIds, accountItems, accountRenderers, responseKey, selectedIdentity } from './account'
 import { type Client, signedIn } from './client'
 import { type AuthIssue, rejectAuth, trace } from './diagnostics'
 import { shelf } from './pages'
@@ -31,6 +31,8 @@ async function verify(api: Client, stage: Stage, initial: boolean) {
     if (details?.reason === 'session-guest') reason = 'session-guest'
     else if (details?.reason === 'bad-json') reason = 'bad-json'
     else if (code === 'auth-required' || code === 'forbidden') reason = 'api-denied'
+    else if (code === 'permission-denied' && stage === 'channel' && details?.target === 'web') reason = 'channel-web-permission'
+    else if (code === 'permission-denied' && stage === 'channel' && details?.target === 'music') reason = 'channel-music-permission'
     else if (code === 'network' || code === 'timeout' || code === 'permission-denied' || code === 'rate-limited' || code === 'region-blocked') reason = code
     else if (stage === 'library' && details?.reason === 'alert') reason = 'library-denied'
     return rejectAuth(api.coda, stage, reason, details?.status, details?.apiStatus, !initial)
@@ -50,10 +52,8 @@ async function currentChannel(api: Client, initial: boolean, activeName: string,
   if (!selected.length) return fail('channel-unselected')
   if (selected.some(item => item.disabled)) return fail('channel-disabled')
   if (selected.some(item => item.conflict)) return fail('identity-conflict')
-  const current = selected[0]
-  // A response may repeat the very same selected channel in two layouts.
-  if (selected.some(item => item.key !== current.key || item.channel !== current.channel ||
-      item.handle !== current.handle || item.name !== current.name)) return fail('identity-conflict')
+  const current = selectedIdentity(selected)
+  if (!current) return fail('identity-conflict')
   const key = contextKey || listKey
   if (current.key && key && key !== current.key) return fail('channel-context')
   if (current.name && current.name !== activeName) return fail('identity-conflict')

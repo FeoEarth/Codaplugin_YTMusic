@@ -62,5 +62,13 @@
   "player-address": "音訊網址未通過安全檢查。",
   "player-expiry": "音訊網址已過期或即將過期，請稍後重試。",
   "player-track": "沒有可用的預設音軌。",
-  "player-headers": "此音軌需要宿主無法傳遞的額外請求標頭。"
+  "player-headers": "此音軌需要宿主無法傳遞的額外請求標頭。",
+  "player-guest-permission": "宿主已封鎖播放查詢，請檢查外掛對 youtubei.googleapis.com 的網路權限。",
+  "player-music-permission": "宿主已封鎖播放查詢，請檢查外掛對 music.youtube.com 的網路權限。",
+  "channel-web-permission": "宿主已封鎖對 www.youtube.com 的頻道查詢，請檢查外掛版本和網路權限。",
+  "channel-web-permission-android": "頻道查詢遭攔截。點「前往權限管理」→「進階網路設定」，單獨開啟 www.youtube.com，點頂部「儲存變更」後重新登入。",
+  "channel-web-permission-hint": "www.youtube.com 未授權。權限管理 → 進階網路設定 → 單獨開啟並儲存",
+  "channel-music-permission": "宿主已封鎖對 music.youtube.com 的頻道查詢，請檢查外掛版本和網路權限。",
+  "channel-music-permission-android": "頻道查詢遭攔截。點「前往權限管理」→「進階網路設定」，單獨開啟 music.youtube.com，點頂部「儲存變更」後重新登入。",
+  "channel-music-permission-hint": "music.youtube.com 未授權。權限管理 → 進階網路設定 → 單獨開啟並儲存"
 }

@@ -39,6 +39,8 @@ const issue = {
   'timeout': 'timeout',
   'network': 'network',
   'permission-denied': 'permission-denied',
+  'channel-web-permission': 'permission-denied',
+  'channel-music-permission': 'permission-denied',
   'rate-limited': 'rate-limited',
   'region-blocked': 'region-blocked'
 } as const
@@ -54,7 +56,8 @@ const reasonNumber: Record<AuthIssue, number> = {
   'identity-missing': 13, 'identity-conflict': 14, 'identity-mismatch': 15,
   'channel-list': 16, 'channel-unselected': 17, 'channel-disabled': 18, 'channel-context': 19,
   'library-signal': 20, 'library-structure': 21, 'library-denied': 22,
-  'network': 23, 'permission-denied': 24, 'rate-limited': 25, 'region-blocked': 26, 'timeout': 27
+  'network': 23, 'permission-denied': 24, 'rate-limited': 25, 'region-blocked': 26, 'timeout': 27,
+  'channel-web-permission': 24, 'channel-music-permission': 28
 }
 
 type Structure = Record<string, number | boolean>
@@ -82,13 +85,18 @@ export function rejectAuth(coda: Coda, stage: AuthenticationStage, reason: AuthI
   const code = reason === 'channel-list' && structure ? channelCode(structure) : stageNumber[stage] + reasonNumber[reason]
   const details = { code, stage, reason, ...(status && { status }), ...(apiStatus && { apiStatus }), ...(structure && { structure }) }
   const location = [stage, status, apiStatus].filter(Boolean).join('/')
-  const message = '[' + location + '] ' + coda.i18n.text(reason)
+  const android = String(coda.device.platform) === 'android'
+  const channelAccess = reason === 'channel-web-permission' || reason === 'channel-music-permission'
+  const message = '[' + location + '] ' + coda.i18n.text(channelAccess && android ? reason + '-android' : reason)
   coda.log.warn('YTM auth', stage, reason, status ?? '-', apiStatus ?? '-')
   if (structure) coda.log.warn('YTM structure', stage, JSON.stringify(structure))
   // The Android bridge discards custom logs. Surface only first-login failures,
   // never background checks or cancellations, through the supported UI API.
-  if (!saved && String(coda.device.platform) === 'android') {
-    try { coda.ui.toast(message) } catch { /* keep the original failure */ }
+  if (!saved && android) {
+    // LoginFeedback replaces the message with standard text. Keep its native
+    // recovery button and put the exact domain first in the short toast.
+    const hint = channelAccess ? code + ' · ' + coda.i18n.text(reason + '-hint') : message
+    try { coda.ui.toast(hint) } catch { /* keep the original failure */ }
   }
   throw coda.sources.error(issue[reason], message, details)
 }

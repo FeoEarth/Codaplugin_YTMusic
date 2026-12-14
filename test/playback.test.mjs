@@ -142,3 +142,53 @@ test('a credentialed player reply that explicitly reports guest cannot authorize
   assert.equal(app.calls.length, 1)
   assert.equal(new URL(app.calls[0].url).origin, 'https://music.youtube.com')
 })
+
+test('guest and signed player permissions are separate from service denial, with no retries or stale failure cache', async () => {
+  for (const [user, domain, code] of [[false, 'youtubei.googleapis.com', 932], [true, 'music.youtube.com', 933]]) {
+    let granted = false
+    const app = host(() => {
+      if (!granted) throw { code: 'permission-denied', message: 'private-error', details: { status: 403 } }
+      return reply(player([aac()]))
+    }, { platform: 'android' })
+    if (user) await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private-1', sid: 'private-2' })
+    await denied(app, code, 'permission-denied')
+    await denied(app, code, 'permission-denied', options)
+    assert.equal(app.calls.length, 2)
+    assert.ok(app.calls.every(c => new URL(c.url).hostname === domain))
+    granted = true
+    assert.equal((await source(app)).format, 'm4a')
+    assert.equal((await options(app)).length, 1)
+    assert.equal(app.calls.length, 3)
+    safe(app)
+  }
+})
+
+test('only usable per-format metadata can estimate a missing rate, without changing playback gates', async () => {
+  const sized = aac({ bitrate: undefined, contentLength: '3200000', approxDurationMs: '200000' })
+  const app = appFor(player([sized]))
+  const option = (await options(app))[0]
+  const result = await source(app)
+  assert.equal(option.title, 'AAC ≈128 kbps')
+  assert.equal(result.title, option.title)
+  assert.equal(result.bitrate, 128000)
+  assert.equal(result.size, 3200000)
+  assert.equal(result.durationMs, 200000)
+  assert.equal(result.quality, 'higher')
+  assert.equal(result.url, privateUrl)
+  assert.equal(app.calls.length, 1)
+  const normal = await source(appFor(player([{ ...sized, bitrate: 99000, averageBitrate: '96000' }])))
+  assert.equal(normal.title, 'AAC 96 kbps')
+  const limited = appFor(player([{ ...sized, ...signed, bitrate: undefined }], { adSlots: [{}] }))
+  assert.match((await options(limited))[0].restriction, /^\[923\]/)
+  await denied(limited, 923)
+  const shape = JSON.parse(limited.logs.find(row => row[0] === 'YTM player')[2])
+  assert.equal(shape.tiers, 1)
+  assert.equal(shape.playable, 0)
+  assert.equal(shape.restricted, 1)
+  assert.equal(shape.estimated, 1)
+  for (const invalid of [0, -1, true, [200000], {}, '0x1000', '1e6', '9007199254740992', null]) {
+    await denied(appFor(player([{ ...sized, approxDurationMs: invalid }])), 906, 'invalid-response')
+    await denied(appFor(player([{ ...sized, contentLength: invalid }])), 906, 'invalid-response')
+  }
+  await denied(appFor(player([aac({ url: privateUrl.padEnd(16385, 'x') })])), 928)
+})

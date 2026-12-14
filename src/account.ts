@@ -67,6 +67,15 @@ export function accountRenderers(data: Raw) {
     }
   }
   visit(data, 0)
+  // Some responses start directly at the page or menu of the action.
+  // Follow only their typed switcher roots. Never scan arbitrary wrappers.
+  for (const root of [data.menu, data.popup, data.popup?.popupContent, data.popupContent]) {
+    if (root?.multiPageMenuRenderer) visit({ multiPageMenuRenderer: root.multiPageMenuRenderer }, 1)
+  }
+  if (data.page?.channelSwitcherPageRenderer) visit({ channelSwitcherPageRenderer: data.page.channelSwitcherPageRenderer }, 1)
+  for (const section of rows(data.sections)) {
+    if (section.accountSectionListRenderer) visit({ accountSectionListRenderer: section.accountSectionListRenderer }, 1)
+  }
   const shape = { ...counts, responseContext: !!data.responseContext, incomplete,
     rows: items.length, selected: items.filter(isSelected).length }
   return { headers, items, shape }
@@ -112,4 +121,21 @@ export function accountItems(coda: Coda, data: Raw) {
   const { items, shape } = accountRenderers(data)
   const selected = items.filter(isSelected).map(row => selectedItem(coda, row))
   return { present: items.length > 0, selected, shape }
+}
+
+// Multiple layouts may show the same selected account with different optional
+// fields. All rows need a shared stable identifier, and no field may disagree.
+export function selectedIdentity(selected: ReturnType<typeof selectedItem>[]) {
+  if (!selected.length) return
+  const current = { ...selected[0] }
+  if (selected.length === 1) return current
+  const shared = (['key', 'channel', 'handle'] as const).some(field =>
+    current[field] && selected.every(row => row[field] === current[field]))
+  if (!shared) return
+  for (const field of ['key', 'channel', 'handle', 'name'] as const) {
+    const values = new Set(selected.map(row => row[field]).filter(Boolean))
+    if (values.size > 1) return
+    current[field] = [...values][0] || ''
+  }
+  return current
 }

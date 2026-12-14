@@ -62,5 +62,13 @@
   "player-address": "The audio URL could not be verified.",
   "player-expiry": "The audio URL has expired or will expire shortly. Try again later.",
   "player-track": "No default audio track is available.",
-  "player-headers": "Playback requires request headers the host cannot send."
+  "player-headers": "Playback requires request headers the host cannot send.",
+  "player-guest-permission": "Coda blocked the player request. Check plugin network access to youtubei.googleapis.com.",
+  "player-music-permission": "Coda blocked the player request. Check plugin network access to music.youtube.com.",
+  "channel-web-permission": "Coda blocked the channel request to www.youtube.com. Check the plugin version and network permissions.",
+  "channel-web-permission-android": "Open Manage permissions → Advanced network settings. Enable www.youtube.com, save changes at the top and sign in again.",
+  "channel-web-permission-hint": "www.youtube.com blocked. Advanced network settings → enable and save.",
+  "channel-music-permission": "Coda blocked the channel request to music.youtube.com. Check the plugin version and network permissions.",
+  "channel-music-permission-android": "Open Manage permissions → Advanced network settings. Enable music.youtube.com, save changes at the top and sign in again.",
+  "channel-music-permission-hint": "music.youtube.com blocked. Advanced network settings → enable and save."
 }

@@ -2,7 +2,7 @@
   "coda": 1,
   "id": "youtube-music",
   "name": "YouTube Music",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "author": "FeoEarth",
   "description": {
     "zh-Hans": "非官方 YouTube Music 音乐库、发现与歌词。仅支持平台授权的直连音频。",
@@ -31,9 +31,9 @@
       "coda.home@1", "coda.charts@1", "coda.browse@1", "coda.comments@1"
     ],
     "enableNotice": {
-      "zh-Hans": "可直接使用游客模式。网页登录仅在宿主隔离网页中进行，请确认登录的是本人账号。受保护或含广告的音源无法在 Coda 播放。",
-      "zh-Hant": "可直接使用訪客模式。網頁登入僅在宿主隔離網頁中進行，請確認登入的是本人帳號。受保護或含廣告的音源無法在 Coda 播放。",
-      "en": "Guest access is available. Sign in to your own account in the isolated login window. Protected and ad-supported streams cannot play in Coda."
+      "zh-Hans": "支持游客及隔离网页登录。Android 登录报 744 时，在权限管理 → 高级网络设置单独开启 www.youtube.com，保存更改后重试。受保护或含广告的音源无法播放。",
+      "zh-Hant": "支援訪客及隔離網頁登入。Android 登入出現 744 時，在權限管理 → 進階網路設定單獨開啟 www.youtube.com，儲存變更後重試。受保護或含廣告的音源無法播放。",
+      "en": "Guest access and isolated web sign-in are available. For error 744 on Android, open Manage permissions → Advanced network settings. Enable www.youtube.com, save changes and retry. Protected and ad-supported streams cannot play in Coda."
     }
   }]
 }
