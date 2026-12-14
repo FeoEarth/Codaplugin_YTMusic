@@ -1,6 +1,6 @@
 import type { Coda, CodaResponse, FetchInit } from '../sdk/coda'
 import { PlayerHints } from './player-context'
-import { PlayerConfigs, webVersion } from './player-config'
+import { PlayerConfigs } from './player-config'
 import { mediaURL, playerTTL } from './delivery'
 import type { OAuth } from './oauth'
 import { type CookieLogin, visitorId } from './session'
@@ -62,7 +62,6 @@ export class Client {
   }
 
   get user() { return this.login?.userid }
-  get playerVersion() { return this.configs.current().clientVersion }
   playerConfig(data: Raw) { return this.configs.forResponse(data) }
   fail(code: string, details?: Record<string, number | string>): never {
     throw this.coda.sources.error(code, this.text(code), details)
@@ -155,12 +154,18 @@ export class Client {
     return this.read('player', { videoId, isAudioOnly: true, ...(params && { params }) }, { fresh, deadline })
   }
 
+  retirePlayer(data: Raw) {
+    for (const [key, entry] of this.players) {
+      if (entry.data === data) this.players.delete(key)
+    }
+  }
+
   // Only the already selected, validated media address is accepted here.
   // Match the Android host's media transport. Never use account headers.
-  async mediaPrefix(url: string) {
+  async mediaPrefix(url: string, deadline: number) {
     if (!mediaURL(url)) this.fail('invalid-response')
     return this.request(url, { method: 'GET', userAgent: androidAgent,
-      headers: { Range: 'bytes=0-4095' } }, false, Date.now() + 3500)
+      headers: { Range: 'bytes=0-4095' } }, false, Math.min(deadline, Date.now() + 3500))
   }
 
   browse(browseId: string, params?: string, fresh = false) {
@@ -278,14 +283,16 @@ export class Client {
   }
 
   private async post(path: Read | Proof | Write, body: Raw, write: boolean, timed: boolean, cursor?: string, deadline?: number,
-    musicVersion = this.playerVersion) {
+    musicVersion?: string) {
     // The mobile lyric renderer is public. No account data is sent for that request.
     // The channel switcher is a YouTube WEB operation, not a Music menu.
     // Only a verified YouTube parent-domain snapshot can be sent to www.
     const switcher = path === 'account/accounts_list'
     const parent = switcher && this.login?.kind === 'cookie' && this.login.parentDomain
     const target = !this.login || timed ? guestAPI : parent ? webOrigin : origin
-    const version = timed ? '7.21.50' : switcher ? webVersion : musicVersion
+    // Keep account proofs and writes independent of playback metadata.
+    const day = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+    const version = timed ? '7.21.50' : switcher ? '2.' + day + '.00.00' : musicVersion ?? '1.' + day + '.01.00'
     const clientName = timed ? 'ANDROID_MUSIC' : switcher ? 'WEB' : 'WEB_REMIX'
     const client: Raw = { clientName, clientVersion: version, hl: this.language }
     const oauth = this.login?.kind === 'oauth' && !timed ? this.login : undefined

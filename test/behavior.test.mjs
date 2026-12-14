@@ -170,7 +170,7 @@ test('lyrics preserve plain text, never fabricate timing or instrumental status'
 
 const audio = (bitrate, extra = {}) => ({ url: 'https://a.googlevideo.com/videoplayback?id=test',
   bitrate, mimeType: 'audio/mp4; codecs="mp4a.40.2"', ...extra })
-const player = (formats, extra = {}) => ({ playabilityStatus: {
+const player = (formats, extra = {}) => ({ videoDetails: { videoId: song.id }, playabilityStatus: {
   status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: { audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED' } }
 },
   streamingData: { adaptiveFormats: formats }, ...extra })

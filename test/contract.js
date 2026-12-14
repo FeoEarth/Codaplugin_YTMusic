@@ -104,6 +104,7 @@
     if (path === 'next') return body.continuation ? commentPage : feed
     if (path === 'player') assert(body.isAudioOnly === true && body.context.client.clientName === 'WEB_REMIX', 'audio request')
     if (path === 'player') return {
+      videoDetails: { videoId: body.videoId },
       playabilityStatus: { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: {
         audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
       } } },

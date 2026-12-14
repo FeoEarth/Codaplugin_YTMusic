@@ -57,8 +57,13 @@ export function audio(data: Raw, android: boolean, id: string, muxedEnabled = fa
   else if (media.expiresInSeconds != null && (metric(media.expiresInSeconds) ?? 0) <= 60) gate = Issue.Expiry
   else if (context.postLiveDvr) gate = Issue.Manifest
 
+  // A higher bitrate preview cannot represent the requested recording.
+  // YouTube rounds the video duration; allow up to two seconds of padding.
+  const seconds = metric(data.videoDetails?.lengthSeconds)
   const entries = files.map(f => {
-    const issue = sameTrack(f, primary) ? fileIssue(f.raw) : Issue.AlternateTrack
+    const duration = metric(f.raw.approxDurationMs)
+    const mismatch = seconds && duration && Math.abs(duration - seconds * 1000) > 2000
+    const issue = !sameTrack(f, primary) ? Issue.AlternateTrack : fileIssue(f.raw) || (mismatch ? Issue.Video : undefined)
     const permitted = !gate && !issue && !!f.codec && context.matched && (!f.muxed || context.audioOnlyAllowed)
     return { f, issue, delivery: address(f.raw, media, permitted, signatureTimestamp) }
   })
@@ -101,7 +106,7 @@ export function audio(data: Raw, android: boolean, id: string, muxedEnabled = fa
   const best = tiers.map(q => tracks.find(t => t.quality === q)).filter((t): t is Track => !!t)
   const playable = best.filter((t): t is Choice => !!t.source)
   const choices = tracks.filter((t): t is Choice => !!t.source)
-  const reason = gate || [Issue.License, Issue.Cipher, Issue.InvalidEnvelope, Issue.Headers, Issue.Live,
+  const reason = gate || [Issue.License, Issue.Cipher, Issue.InvalidEnvelope, Issue.Headers, Issue.Live, Issue.Video,
     Issue.ServerAbr, Issue.Manifest, Issue.UnsafeUrl, Issue.Expiry, Issue.AudioUnconfirmed, Issue.Codec,
     Issue.MissingUrl, Issue.Bitrate, Issue.AlternateTrack].find(n => failures.has(n)) || Issue.Formats
   return { best, playable, choices, reason, shape: { ...shape, tiers: best.length, playable: playable.length,

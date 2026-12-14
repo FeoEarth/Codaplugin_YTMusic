@@ -49,7 +49,7 @@ function codec(f: Raw, muxed: boolean) {
 }
 
 function format(raw: Raw, muxed: boolean) {
-  const track = raw.audioTrack, tags = audioTags(raw.xtags)
+  const track = raw.audioTrack, tags = audioTags(raw)
   const original = tags?.get('acont') === 'original'
   const variant = tags?.get('acont') || 'original'
   const defaultTrack = track?.audioIsDefault === true || track?.audioIsDefault === 'true'
@@ -59,7 +59,7 @@ function format(raw: Raw, muxed: boolean) {
     track.audioIsDefault != null && !defaultTrack && !notDefault)
   return { raw, muxed, codec: codec(raw, muxed), itag: metric(raw.itag), trackId: str(track?.id),
     original, variant, defaultTrack, language: tags?.get('lang'), drc: raw.isDrc === true || tags?.get('drc') === '1',
-    alternate: !tags || malformed || !original && (notDefault || !defaultTrack && variant !== 'original') }
+    alternate: !tags || malformed || variant !== 'original' || !original && notDefault }
 }
 
 export type Format = ReturnType<typeof format>

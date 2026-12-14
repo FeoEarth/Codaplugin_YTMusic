@@ -23,7 +23,9 @@ export const reply = (body, status = 200, headers = {}) => ({
 // Synthetic bytes for offline bridge tests only. Live checks supply the actual CDN response.
 export function prefix(format = 'm4a') {
   const bytes = format === 'm4a' ? [0,0,0,24,102,116,121,112,105,115,111,109] : [26,69,223,163,159,66,134,129,1,66,247,129]
-  return reply(bytes, 206, { 'Content-Range': 'bytes 0-11/50000' })
+  const block = new Uint8Array(4096)
+  block.set(bytes)
+  return reply(block, 206, { 'Content-Range': 'bytes 0-4095/50000' })
 }
 
 export function host(handler, { lang = 'en', platform = 'ios', openWebSession, openExternal,

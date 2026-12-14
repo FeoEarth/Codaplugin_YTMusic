@@ -191,3 +191,18 @@ test('prefer the original over a dub, preserve language without track IDs and ra
     blocked(pick({ adaptiveFormats: [{ ...aac, xtags }] }), 930)
   }
 })
+
+test('preserve original track tags from a plain or wrapped address and reject conflicts', () => {
+  const first = { ...aac, url: aac.url + '&xtags=lang%3Den%3Aacont%3Doriginal', audioTrack: { audioIsDefault: false } }
+  const dubbed = { ...opus, url: opus.url + '&xtags=' + tags('dubbed', 'de'), audioTrack: { audioIsDefault: true } }
+  for (const item of [first, { ...first, url: undefined, signatureCipher: 'url=' + encodeURIComponent(first.url) }]) {
+    const { choices } = pick({ adaptiveFormats: [dubbed, item] })
+    assert.equal(choices.length, 1)
+    assert.equal(choices[0].language, 'en')
+    assert.equal(choices[0].source.url, first.url)
+  }
+  for (const item of [dubbed, { ...first, xtags: tags('original', 'de') },
+    { ...first, url: first.url + '&xtags=lang%3Dde' }, { ...first, xtags: 'lang=en&acont=dubbed-auto' }]) {
+    blocked(pick({ adaptiveFormats: [item] }), 930)
+  }
+})

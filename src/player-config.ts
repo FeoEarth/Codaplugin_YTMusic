@@ -4,9 +4,8 @@ import { type Raw, rows } from './tree'
 type PlayerConfig = { clientVersion: string, signatureTimestamp?: number }
 type ResponseConfig = PlayerConfig & { receivedAt: number }
 
-// WEB_REMIX and WEB versions published in InnerTubeX's YouTubeClient.
+// WEB_REMIX bootstrap published in InnerTubeX's YouTubeClient.
 // The account switcher is a separate client and supplies no Music hints.
-export const webVersion = '2.20260708.00.00'
 const musicVersion = '1.20260707.12.00'
 const maxAge = 60 * 60_000
 

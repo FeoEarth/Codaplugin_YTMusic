@@ -1,6 +1,7 @@
+import { envelope } from './envelope'
 import { mediaSignature } from './media-signature'
-import { formats, knownContainer, metric } from './formats'
-import { type Raw, str } from './tree'
+import { knownContainer, metric } from './formats'
+import { type Raw, rows, str } from './tree'
 
 export const enum Issue {
   Response = 900, Status = 901, Video = 902, StreamingData = 903,
@@ -47,28 +48,7 @@ export function fileIssue(f: Raw) {
 export type MediaContext = { addVersion: boolean, addNonce: boolean }
 type Address = { context?: MediaContext, url: string, expires?: number, signed: boolean, signedAudio: boolean,
   signedFile: boolean, boundMedia: boolean, itag?: number, size?: number, unpacked?: boolean }
-type Envelope = { url?: string, sig?: string, signature?: string, sp?: string, s?: string }
 const signaturePattern = /^[a-zA-Z0-9_.~-]{1,1024}={0,2}$/
-const decodeSignature: (wire: string, timestamp?: number) => string | undefined = mediaSignature
-
-// Decode exactly one form layer. The nested URL, including n, lsig and
-// the order of its fields, belongs to the service and must not be rebuilt.
-function envelope(raw: unknown): Envelope | undefined {
-  if (typeof raw !== 'string' || raw.length > 65536) return
-  const parts: Envelope = {}
-  try {
-    for (const field of raw.split('&')) {
-      const cut = field.indexOf('=')
-      const name = field.slice(0, cut)
-      if (cut <= 0 || !['url', 'sig', 'signature', 'sp', 's'].includes(name) || name in parts) return
-      parts[name as keyof Envelope] = decodeURIComponent(field.slice(cut + 1).replace(/\+/g, ' '))
-    }
-  } catch { return }
-  if (parts.sp != null && parts.sp !== 'sig' && parts.sp !== 'signature') return
-  if (parts.sig != null && parts.signature != null) return
-  if (parts.s != null && (!parts.s || parts.sig != null || parts.signature != null)) return
-  return parts
-}
 
 function unpack(f: Raw, raw: unknown, permitted: boolean, signatureTimestamp?: number): Address | Issue {
   const form = envelope(raw)
@@ -81,7 +61,7 @@ function unpack(f: Raw, raw: unknown, permitted: boolean, signatureTimestamp?: n
   if (form.s != null) {
     if (inner.signed) return Issue.InvalidEnvelope
     if (!permitted || !form.url || !inner.boundMedia) return Issue.Cipher
-    const signature = decodeSignature(form.s, signatureTimestamp)
+    const signature = mediaSignature(form.s, signatureTimestamp)
     if (!signature) return Issue.Cipher
     const result = validate(f, base + '&' + (form.sp || 'signature') + '=' + encodeURIComponent(signature))
     if (typeof result === 'number') return result
@@ -185,11 +165,13 @@ export function playerTTL(data: Raw) {
   if (seconds != null && !/^\d{1,12}$/.test(String(seconds))) return 0
   let ttl = seconds == null ? 12_000 : Math.min(45_000, Number(seconds) * 1000 - 60_000)
   let ready = false
-  const { audio, muxed } = formats(media)
-  for (const f of [...audio, ...muxed]) {
-    const result = address(f.raw, media)
+  // Inspect only the wire URL here. Track parsing and the version-bound
+  // signature operation run once, when the host consumes this response.
+  for (const f of [...rows(media.adaptiveFormats), ...rows(media.formats)]) {
+    if (!/^audio\//i.test(str(f.mimeType))) continue
+    const result = address(f, media)
     if (typeof result === 'number') continue
-    if (!f.muxed) ready = true
+    ready = true
     if (result.expires) ttl = Math.min(ttl, result.expires - Date.now() - 60_000)
   }
   if (!ready || data.adSlots?.length || data.adPlacements?.length || licensed(media)) ttl = Math.min(ttl, 10_000)

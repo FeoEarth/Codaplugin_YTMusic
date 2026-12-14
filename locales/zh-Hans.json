@@ -69,7 +69,7 @@
   "player-codec": "当前平台没有兼容的音频格式。",
   "player-address": "音频地址未通过安全检查。",
   "player-expiry": "音频地址已过期或即将过期，请稍后重试。",
-  "player-track": "没有可用的默认音轨。",
+  "player-track": "无法确认原音轨或音轨已变更，请尝试换源。",
   "player-headers": "此音轨需要宿主无法传递的额外请求头。",
   "player-guest-permission": "宿主已拦截播放查询，请检查插件对 youtubei.googleapis.com 的网络权限。",
   "player-music-permission": "宿主已拦截播放查询，请检查插件对 music.youtube.com 的网络权限。",

@@ -1,6 +1,6 @@
 import type { Capabilities, QualityOption } from '../sdk/coda'
 import { mediaDelivery } from './media'
-import { audio, tiers } from './audio'
+import { replacement, resources, selectTier } from './resource'
 import { Issue } from './delivery'
 import type { Client } from './client'
 import type { OfficialPlayer } from './official'
@@ -82,11 +82,11 @@ function authorize(api: Client, data: Raw, id: string) {
 
 export type Verification = (api: Client, id: string) => Promise<boolean>
 
-async function available(api: Client, id: string, confirm?: () => Promise<boolean>) {
+async function readPlayer(api: Client, id: string, confirm?: () => Promise<boolean>, deadline?: number) {
   if (!id || videoId(id) !== id) api.fail('not-found')
   let data: Raw
   try {
-    data = await api.player(id)
+    data = await api.player(id, false, deadline)
     api.check()
     const status = data.playabilityStatus
     if (confirm && str(status?.status) && status.status !== 'OK' && refusal(status) === Issue.Verification &&
@@ -112,16 +112,24 @@ async function available(api: Client, id: string, confirm?: () => Promise<boolea
   }
   api.check()
   authorize(api, data, id)
-  return { data, ...audio(data, String(api.coda.device.platform) === 'android', id),
-    tracking: str(data.playbackTracking?.videostatsPlaybackUrl?.baseUrl) }
+  return data
 }
 
 export function playback(api: Client, official: OfficialPlayer, verify?: Verification): Capabilities {
   let noticeAfter = 0, promptAfter = 0
+  const describe = resources(api)
+  async function available(id: string, confirm?: () => Promise<boolean>, deadline?: number) {
+    const data = await readPlayer(api, id, confirm, deadline)
+    api.check()
+    const resource = describe(id, data)
+    if (resource.playable.length && data.videoDetails?.videoId !== id) return reject(api, Issue.Video)
+    if (api.user?.startsWith('ytm-') && resource.account && api.user !== resource.account) return reject(api, Issue.Login)
+    return resource
+  }
   async function resolve(id: string) {
     let prompted = false
     try {
-      return await available(api, id, async () => {
+      return await available(id, async () => {
         // Do not share an in-flight UI promise across native invocations.
         // Even a cancelled invocation that never settles has a bounded lock.
         if (!verify || Date.now() < promptAfter) return false
@@ -164,12 +172,13 @@ export function playback(api: Client, official: OfficialPlayer, verify?: Verific
       ...(verify && { timeoutMs: 60_000 }),
       async qualityOptions(song): Promise<QualityOption[]> {
         const id = song.id || ''
-        const { data, best, playable, reason, shape } = await available(api, id)
+        const resource = await available(id)
+        const { best, playable, reason, shape } = resource
         api.check()
         if (!best.length) return reject(api, reason, shape)
         const options = best.map(({ quality, title, blocked }) => {
           const choice = playable.find(t => t.quality === quality)
-          const checked = choice && media.previous(data, choice)
+          const checked = choice && media.previous(resource, choice)
           if (!checked) return { quality, title, blocked }
           return 'issue' in checked ? { quality, title, blocked: checked.issue }
             : { quality, title: checked.source.title || title, blocked }
@@ -181,19 +190,29 @@ export function playback(api: Client, official: OfficialPlayer, verify?: Verific
       async getAudioSource(song, requested) {
         const id = song.id || ''
         reports.delete(id)
-        const { data, best, playable, choices, reason, shape, tracking } = await resolve(id)
+        let resource = await resolve(id)
         api.check()
-        if (!playable.length) return unavailable(id, reason, shape)
-        const index = tiers.indexOf(requested)
-        const eligible = playable.filter(s => index < 0 || tiers.indexOf(s.quality) <= index)
-        // Never silently upgrade a restricted selection to a higher tier.
-        // A lower eligible tier is always labelled with its actual quality.
-        const blocked = best.find(t => t.quality === requested)?.blocked
-        if (!eligible.length && blocked) return reject(api, blocked, shape)
-        const chosen = eligible[eligible.length - 1] || playable[0]
-        const result = await media.select(data, chosen, choices)
+        const choice = selectTier(resource, requested)
+        if (typeof choice === 'number') return unavailable(id, choice, resource.shape)
+        // Spend at most one media budget on the initial read, a possible
+        // container fallback OR one same-track renewal. No client polling.
+        const deadline = Date.now() + 6500
+        let result = await media.select(resource, choice, deadline)
         api.check()
-        if ('issue' in result) return unavailable(id, result.issue, { ...shape, mediaHttp: result.http })
+        if ('issue' in result && !result.alternate && (result.http === 410 || result.issue === Issue.Expiry) &&
+            choice.itag && deadline - Date.now() > 750) {
+          api.retirePlayer(resource.data)
+          // Only discard this exact old response. Other consumers can join
+          // the normal read for its successor, with independent cancellation.
+          const fresh = await available(id, undefined, deadline)
+          const same = replacement(resource, choice, fresh)
+          if (typeof same === 'number') return unavailable(id, same, fresh.shape)
+          resource = fresh
+          result = await media.select(fresh, same, deadline, false)
+          api.check()
+        }
+        if ('issue' in result) return unavailable(id, result.issue, { ...resource.shape, mediaHttp: result.http })
+        const { tracking } = resource
         if (api.user && tracking) {
           reports.set(id, { url: tracking, cpn: result.cpn, until: Date.now() + 10 * 60 * 1000 })
           if (reports.size > 16) reports.delete(reports.keys().next().value!)

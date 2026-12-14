@@ -69,7 +69,7 @@
   "player-codec": "No compatible audio format is available on this platform.",
   "player-address": "The audio URL could not be verified.",
   "player-expiry": "The audio URL has expired or will expire shortly. Try again later.",
-  "player-track": "No default audio track is available.",
+  "player-track": "Cannot confirm the original audio track. Try another source.",
   "player-headers": "Playback requires request headers the host cannot send.",
   "player-guest-permission": "Coda blocked the player request. Check plugin network access to youtubei.googleapis.com.",
   "player-music-permission": "Coda blocked the player request. Check plugin network access to music.youtube.com.",

@@ -69,7 +69,7 @@
   "player-codec": "目前平台沒有相容的音訊格式。",
   "player-address": "音訊網址未通過安全檢查。",
   "player-expiry": "音訊網址已過期或即將過期，請稍後重試。",
-  "player-track": "沒有可用的預設音軌。",
+  "player-track": "無法確認原音軌或音軌已變更，請嘗試換源。",
   "player-headers": "此音軌需要宿主無法傳遞的額外請求標頭。",
   "player-guest-permission": "宿主已封鎖播放查詢，請檢查外掛對 youtubei.googleapis.com 的網路權限。",
   "player-music-permission": "宿主已封鎖播放查詢，請檢查外掛對 music.youtube.com 的網路權限。",

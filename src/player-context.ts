@@ -50,7 +50,7 @@ export function advertising(data: Raw) {
 export function live(data: Raw) {
   const video = data.videoDetails
   const broadcast = data.microformat?.playerMicroformatRenderer?.liveBroadcastDetails
-  if (video?.isLive || video?.isUpcoming || video?.musicVideoType === 'MUSIC_VIDEO_TYPE_LIVE' ||
+  if (video?.isLive || video?.isLiveNow || video?.isUpcoming || video?.musicVideoType === 'MUSIC_VIDEO_TYPE_LIVE' ||
       broadcast?.isLiveNow) return true
   // Observed on finite public videos too: videoId, pollDelayMs and
   // displayEndscreen alone describe a polling UI, not a live transport.

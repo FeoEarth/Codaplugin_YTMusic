@@ -1,27 +1,16 @@
+import { base64url } from './base64'
+
 // The observed build and its wire format are a pair. Neither a newer
 // Music frontend nor the shape of a payload identifies this decoder.
 export const supportedPlayer = { id: '6a2b8527', signatureTimestamp: 20796 } as const
-
-const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 
 // The service already signed the media. Its base64url value carries a
 // five-byte key identifier followed by a DER sequence of two integers.
 // Check framing and canonical encoding. The CDN authenticates the signature.
 function framed(value: string) {
   if (!/^[\w-]{96,103}={0,2}$/.test(value) || value.length % 4) return false
-  const bytes: number[] = []
-  let pending = 0, bits = 0
-  for (const c of value) {
-    if (c === '=') break
-    pending = (pending << 6) | alphabet.indexOf(c)
-    bits += 6
-    if (bits >= 8) {
-      bits -= 8
-      bytes.push(pending >> bits)
-      pending &= (1 << bits) - 1
-    }
-  }
-  if (pending || bytes[5] !== 0x30 || bytes[6] !== bytes.length - 7) return false
+  const bytes = base64url(value)
+  if (!bytes || bytes[5] !== 0x30 || bytes[6] !== bytes.length - 7) return false
   let at = 7
   for (let n = 0; n < 2; n++) {
     const length = bytes[at + 1]

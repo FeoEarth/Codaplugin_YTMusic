@@ -131,9 +131,10 @@ test('transport errors, invalid ranges and wrong containers cannot count as medi
     [() => { throw { code: 'network', details: { status: 403 } } }, 938, 0],
     [() => reply('private', 429), 939, 429], [() => reply('private', 500), 939, 500],
     [() => reply(new Uint8Array(50000)), 940, 200], [() => prefix('opus'), 940, 206],
+    [async () => reply((await prefix().bytes()).slice(0, 20), 206, { 'Content-Range': 'bytes 0-19/50000' }), 940, 206],
     [() => reply([0,1], 206), 940, 206], [() => reply(new Uint8Array(500), 200), 940, 200],
     ...['bytes 5-16/50000', 'bytes 0-11/1000', 'bytes 0-15/50000', ''].map(range => [
-      () => ({ ...prefix(), headers: { get: () => range } }), 940, 206])
+      () => ({ ...prefix(), headers: { get: key => key === 'Content-Range' ? range : null } }), 940, 206])
   ]) {
     const app = appFor(check)
     await assert.rejects(source(app), e => e.details.code === issue && e.details.structure.mediaHttp === http)
@@ -180,10 +181,10 @@ test('a validated Content-Range supplies missing file size without mistaking chu
   const track = { ...aac, contentLength: undefined }
   const app = appFor(() => prefix(), [track])
   assert.equal((await source(app)).size, 50000)
-  const unknown = appFor(() => ({ ...prefix(), headers: { get: () => 'bytes 0-11/*' } }), [track])
+  const unknown = appFor(() => ({ ...prefix(), headers: { get: key => key === 'Content-Range' ? 'bytes 0-4095/*' : null } }), [track])
   assert.equal((await source(unknown)).size, undefined)
   for (const total of ['11', '0', '9007199254740992']) {
-    const invalid = appFor(() => ({ ...prefix(), headers: { get: () => 'bytes 0-11/' + total } }), [track])
+    const invalid = appFor(() => ({ ...prefix(), headers: { get: key => key === 'Content-Range' ? 'bytes 0-4095/' + total : null } }), [track])
     await assert.rejects(source(invalid), e => e.details.code === 940)
   }
 })

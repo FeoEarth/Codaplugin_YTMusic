@@ -37,6 +37,7 @@ function syncBridge(name, args) {
 }
 let denyWeb = false, lastToast = '', challenge = false, prompts = 0
 let missingList = false, blockedPlayer = false, finiteVideo = false, opened = 0
+let renewals = 0
 let response, partialLogin = false, noHandle = false, selected = false, dropSearch = false, searchSent
 const encoded = () => typeof response === 'string' ? response : JSON.stringify(response)
 function asyncBridge(name, key, args) {
@@ -66,7 +67,12 @@ function asyncBridge(name, key, args) {
     if (init.url.startsWith('https://test.googlevideo.com/videoplayback?')) {
       if (!android || init.cookies || init.redirect !== 'error' || init.userAgent !== 'Coda Android' ||
           init.headers.Range !== 'bytes=0-4095' || Object.keys(init.headers).length !== 1) throw Error('media isolation')
-      const prefix = { status: 206, headers: { 'content-range': 'bytes 0-11/50000' }, body: 'AAAAGGZ0eXBpc29t' }
+      if (init.url.endsWith('&sig=renew1')) {
+        Promise.resolve().then(() => turn('reply', [key, true, { status: 410, headers: {}, body: '' }]))
+        return
+      }
+      const prefix = { status: 206, headers: { 'content-range': 'bytes 0-4095/50000' },
+        body: 'AAAAGGZ0eXBpc29t' + 'A'.repeat(5446) + '==' }
       Promise.resolve().then(() => turn('reply', [key, true, prefix]))
       return
     }
@@ -77,6 +83,18 @@ function asyncBridge(name, key, args) {
     }
     if (challenge && !prompts && init.url.includes('/player?')) {
       response = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } }
+    } else if (finiteVideo && init.url.includes('/player?') && body.videoId === 'c1234567890') {
+      const base = 'https://test.googlevideo.com/videoplayback?expire=4102444800&mime=audio%2Fmp4&itag=140&xtags='
+      response = {
+        playabilityStatus: { status: 'OK' },
+        videoDetails: { videoId: body.videoId, musicVideoType: 'MUSIC_VIDEO_TYPE_UGC', lengthSeconds: '180' },
+        streamingData: { expiresInSeconds: '3600', adaptiveFormats: [
+          { mimeType: 'audio/mp4', itag: 140, bitrate: 160000, audioTrack: { id: 'dub', audioIsDefault: true },
+            url: base + 'lang%3Dfr%3Aacont%3Ddubbed&sig=dub' },
+          { mimeType: 'audio/mp4', itag: 140, bitrate: 128000, audioTrack: { id: 'original', audioIsDefault: false },
+            url: base + 'lang%3Den%3Aacont%3Doriginal&sig=renew' + (++renewals) }
+        ] }
+      }
     } else if (finiteVideo && init.url.includes('/player?')) {
       const url = 'https://test.googlevideo.com/videoplayback?mime=audio%2Fmp4&expire=' + (Math.floor(Date.now()/1000) + 3600)
       const bound = url + '&itag=140&id=test&sparams=id%2Cexpire%2Citag%2Cmime'
@@ -218,6 +236,10 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     }
     const decoded = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'b1234567890' }, 'higher'])
     if (!decoded.url.endsWith('&sig=' + encodeURIComponent(sampleEnvelope.signature))) throw Error('media envelope')
+    const renewed = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'c1234567890' }, 'higher'])
+    const expected = android ? 2 : 1
+    if (renewals !== expected || renewed.bitrate !== 128000 || !renewed.url.endsWith('&sig=renew' + expected) ||
+        renewed.trackId || renewed.language || renewed.expires) throw Error('original track identity or renewal')
     finiteVideo = false
     if (android) {
       const sent = new Promise(resolve => { searchSent = resolve })
@@ -232,6 +254,6 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
       if (next?.items?.length !== 1) throw Error('search after cancellation')
     }
     turn('deactivate', [])
-    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure + permission recovery') + ', playback restrictions')
+    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure + permission recovery') + ', playback restrictions, original audio' + (android ? ', same-track renewal' : ''))
   })
   .catch(e => print('FAIL', e.code, e.message, e.stack))
