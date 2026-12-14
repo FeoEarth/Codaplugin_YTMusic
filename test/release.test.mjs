@@ -54,9 +54,14 @@ test('production, optional import and local OAuth experiment have separate entry
   assert.equal(read('dist/index.json').plugins.length, 1)
   const web = file('index.js')
   assert.match(web, /ui\.openWebSession\(/)
-  assert.doesNotMatch(web, /files\.(pick|read)|openExternal|code_challenge|authorization_code|code_verifier|request\.json|callback\.json/)
+  assert.doesNotMatch(web, /files\.(pick|read)|code_challenge|authorization_code|code_verifier|request\.json|callback\.json/)
   for (const path of Object.keys(archive).filter(k => k.endsWith('.json'))) {
     assert.doesNotMatch(file(path), /webview\.json|request\.json|callback\.json|files\.pick|pick-session|pick-request|pick-callback|Google Cloud/i)
+  }
+  // The official handoff is the only external call site in either release.
+  for (const js of [web, bundle('import').file('index.js')]) {
+    assert.equal(js.match(/\.openExternal\(/g)?.length, 1)
+    assert.match(js, /\.openExternal\(origin \+ "\/watch\?v=" \+ item\.id\)/)
   }
   const checks = readFileSync('dist/SHA256SUMS', 'utf8')
   for (const variant of ['import', 'experiment']) {
@@ -70,12 +75,27 @@ test('production, optional import and local OAuth experiment have separate entry
     assert.match(js, /files\.pick\(/)
     assert.doesNotMatch(js, /openWebSession/)
     if (variant === 'import') {
-      assert.doesNotMatch(js, /openExternal|code_verifier|authorization_code/)
+      assert.doesNotMatch(js, /code_verifier|authorization_code/)
       const hash = createHash('sha256').update(readFileSync('dist/' + alt.filename)).digest('hex')
       assert.ok(checks.includes(hash + '  ' + alt.filename + '\n'))
     } else {
       assert.match(js, /code_challenge_method/)
       assert.ok(!checks.includes(alt.filename))
+    }
+  }
+})
+
+test('localized risk notices cover service terms, accounts and playback and the handoff fits the Android picker', () => {
+  for (const variant of ['web', 'import']) for (const lang of ['zh-Hans', 'zh-Hant', 'en']) {
+    const app = bundle(variant)
+    const text = app.manifest.sources[0].enableNotice[lang]
+    for (const key of [/非官方|unofficial/i, /账号|帳號|account/i, /播放|player/i, /服务条款|服務條款|terms of service/i]) {
+      assert.match(text, key)
+    }
+    const table = JSON.parse(app.file('locales/' + lang + '.json'))
+    for (const issue of ['live', 'ads', 'drm', 'cipher', 'ads-cipher', 'manifest', 'unconfirmed']) {
+      const line = '[923] ' + table['player-open'] + ' ytopen123456 · ' + table['player-' + issue]
+      assert.ok(line.length <= 120, lang + ': ' + issue)
     }
   }
 })

@@ -1,9 +1,9 @@
 {
   "name": "YouTube Music · Cookie Import",
   "notice": {
-    "zh-Hans": "高级备用版。选择本人的 YouTube 会话 JSON 后验证账号。请勿分享此文件。",
-    "zh-Hant": "進階備用版。選取本人的 YouTube 工作階段 JSON 後驗證帳號。請勿分享此檔案。",
-    "en": "Advanced fallback. Choose your own YouTube session JSON. Do not share it."
+    "zh-Hans": "高级备用版。选择本人的 YouTube 会话 JSON 后验证账号。请勿分享此文件。使用非官方接口可能违反服务条款，触发账号风控或限制。可用游客模式。部分音频、广告和直播需用官方播放器。",
+    "zh-Hant": "進階備用版。選取本人的 YouTube 工作階段 JSON 後驗證帳號。請勿分享此檔案。使用非官方介面可能違反服務條款，觸發帳號安全審查或限制。可用訪客模式。部分音訊、廣告和直播需用官方播放器。",
+    "en": "Advanced fallback. Choose your own YouTube session JSON. Do not share it. Unofficial API use may violate the Terms of Service and trigger account checks or restrictions. Guest mode is available. Some tracks, ads and live streams require the official player. For"
   },
   "locales": {
     "zh-Hans": {

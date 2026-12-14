@@ -1,24 +1,9 @@
 // Public read-only integration checks. Do not print content, cookies, URLs or tokens.
-import { execFile } from 'node:child_process'
+import { guest } from './guest.mjs'
 import { host, reply } from '../test/host.mjs'
 
-const allowed = new Set(['browse', 'next', 'search', 'music/get_queue', 'music/get_search_suggestions', 'player'])
 async function network(call) {
-  if (new URL(call.url).origin !== 'https://youtubei.googleapis.com' || !allowed.has(call.path) ||
-      call.cookies || call.method !== 'POST' || call.headers.Cookie || call.headers.Authorization) {
-    throw new Error('Disallowed integration request')
-  }
-  const args = ['-q', '-sS', '--proto', '=https', '--max-time', '7', '-w', '\n%{http_code}', '-H', 'Content-Type: application/json']
-  for (const [k, v] of Object.entries(call.headers)) args.push('-H', k + ': ' + v)
-  const output = await new Promise((resolve, reject) => {
-    const proc = execFile('curl', [...args, '--data-binary', '@-', call.url], { maxBuffer: 12e6 },
-      (err, text) => err ? reject(new Error('Network failure')) : resolve(text))
-    proc.stdin.end(JSON.stringify(call.json))
-  })
-  const at = output.lastIndexOf('\n')
-  const status = Number(output.slice(at + 1))
-  let data
-  try { data = JSON.parse(output.slice(0, at)) } catch { data = null }
+  const { data, status } = await guest(call)
   if (call.path === 'player') {
     if (call.json.context?.client?.clientName !== 'WEB_REMIX' || call.json.isAudioOnly !== true) {
       throw Error('Unexpected playback context')
@@ -32,9 +17,10 @@ async function network(call) {
       'cipher', formats.filter(x => x.signatureCipher || x.cipher).length, 'ad slots', data?.adSlots?.length || 0,
       'player ads', data?.playerAds?.length || 0, 'ad placements', data?.adPlacements?.length || 0,
       'license', !!(media?.licenseInfos?.length || media?.drmParams), 'SABR', !!media?.serverAbrStreamingUrl)
-    if (data?.adSlots?.length || data?.playerAds?.length || data?.adPlacements?.length || media?.drmParams ||
-        media?.licenseInfos?.length || audioOnly?.audioOnlyAvailability !== 'FEATURE_AVAILABILITY_ALLOWED' ||
-        !formats.some(f => f.url && !f.signatureCipher && !f.cipher)) restricted.add(call.json.videoId)
+    if (data?.adSlots?.length || data?.adPlacements?.some(a => a?.adPlacementRenderer?.renderer?.adBreakServiceRenderer) ||
+        media?.drmParams || media?.licenseInfos?.length ||
+        audioOnly && audioOnly.audioOnlyAvailability !== 'FEATURE_AVAILABILITY_ALLOWED' ||
+        data?.playabilityStatus?.status !== 'OK') restricted.add(call.json.videoId)
   }
   return reply(data, status)
 }
@@ -68,6 +54,12 @@ await check('platform matching metadata', async () => {
   console.log('  matching candidates', items.length, 'with credits and duration', tagged.length)
   return tagged.length
 })
+await check('public video search', async () => (await search.searchSongs('video: Mozart', 5, 0)).items.length)
+await check('video share link', async () => {
+  const page = await search.searchSongs('https://music.youtube.com/watch?v=' + song.id, 1, 0)
+  return page.items.length === 1 && page.items[0].id === song.id
+})
+await check('video continuation', async () => (await search.searchSongs('video: Mozart', 4, 20)).items.length)
 await check('song continuation', async () => (await search.searchSongs('Mozart', 4, 20)).items.length)
 await check('suggestions', async () => (await search.suggestions('Mozart', 8)).length)
 await check('getSongs', async () => (await p['songs@1'].getSongs([song, { id: 'C2nh6j1O3ho' }])).length)

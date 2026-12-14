@@ -5,10 +5,10 @@
       "id": "youtube-music",
       "name": "YouTube Music",
       "author": "FeoEarth",
-      "description": "非官方 YouTube Music 音乐库、发现与歌词。仅支持平台授权的直连音频。",
-      "version": "1.2.5",
-      "url": "https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.5/youtube-music.codaplugin",
-      "sha256": "32d652780f07c4d8f9a0c9fedee617bf3bc78ad318b13a5d14d2691e9d16f4ef"
+      "description": "非官方 YouTube Music，支持音乐库、歌词和公开视频搜索。部分曲目需用官方播放器。",
+      "version": "1.2.6",
+      "url": "https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin",
+      "sha256": "03b3acd3a7286a365c15079b264cf7c87d2a7544efcece5fc814016762337e6d"
     }
   ]
 }

@@ -1,45 +1,58 @@
-# YouTube Music 1.2.5 播放核查
+# YouTube Music 1.2.6 播放与实测
 
-## 先看业务码
+## 如何试听
 
-`923` 表示本次播放响应包含广告流程，且识别到的所有纯音频格式都需要官方播放器处理签名。此时 Coda 没有可接收的直连。重登、扩大网络权限、反复切换音质都不能补齐播放器能力。可在 Coda 中换到其他已授权音源，或使用 YouTube Music 官方播放器。
+1. 在 Coda 里选择 YouTube Music 搜索歌曲。输入 `video: 关键词`、`视频：关键词`、`影片：關鍵字` 或 `mv: 关键词` 可以直接搜索音乐视频。也能粘贴 HTTPS 格式的 YouTube Music 或 YouTube `watch` 链接、`youtu.be` 短链。插件仅拿视频 ID 向 Music 查询，分享参数不参与请求。
+2. 选择你想听的版本。普通搜索优先保留歌曲结果，服务明确返回无结果页时才补查视频。视频结果来自 YouTube Music 的视频目录，能搜到不保证能在设备或地区播放。插件不会把封面相似的其他版本替换进队列。
+3. 在音质列表查看限制说明。若看到 `ytopen` 加六位数字，选中同一平台，把完整指令输入歌曲搜索。系统会打开这首歌的官方播放页。Android 可能要求确认。若出现「跳过」按钮，可按页面提示手动点击，其他广告由官方播放器处理。
+4. 这是一次外部打开操作，搜索本身不返回虚构的歌曲。浏览器或官方 App 使用自己的登录状态。Coda 不控制其播放，也不代为上报。若宿主没有展示指令、切换了运行实例或未将搜索交给插件，可直接使用官方客户端或在 Coda 换源。
 
-`911` 表示平台给出了会员限制。`900–907` 用于响应、格式或元数据问题。`917` 表示返回了纯音频权限结构，但未授权该模式。`934` 表示格式与地址满足技术条件，响应却未提供明确的纯音频许可。完整列表见[诊断表](DIAGNOSTICS.md#播放与音质)。
+指令仅在当前会话内保留五分钟，一次有效，最多同时保留 16 条。它只对应提示所属视频，不能接受任意外部网址。搜索建议、自动匹配、预加载和重复取流都不打开浏览器。宿主可能保存搜索历史。切换账号后旧指令失效。
 
 ## 游客、免费账号与 Premium
 
-插件的搜索、发现和歌词功能不要求付费。访问个人音乐库需要登录。插件不根据订阅状态决定是否查询音源，也不会根据广告、码率、登录成功或取流失败推断会员资格。
-
-| 使用情况 | 可核实的实际情况 | 在 Coda 内的处理 |
+| 身份 | 证据 | 结果 |
 | --- | --- | --- |
-| 游客 | 1.2.5 公开联网检查的两首曲目都允许查询音质。每次响应均有 2 个广告位、4 条需签名的音轨、0 条直连 | 两档均返回 `restriction`。取流报 `923`，无实播 |
-| 已登录免费账号 | 用户在 1.2.4 真机确认登录、资料、会话、歌单和喜欢的歌曲可用。三次取流均收到 HTTP 200 和 `923` | 沿用该账号的 Music 会话，不重复登录。1.2.5 仍会拒绝同样的广告与签名条件。尚无该版免费账号实播结果 |
-| 已登录 Premium | 官方产品提供音乐免广告、后台播放和纯音频等权益，具体以内容和地区为准。本次没有 Premium 真机样本 | 仍检查每次播放响应。订阅本身不提供第三方音频地址，不能保证可播。会员字段缺失时保持未知 |
+| 游客 | 同一批 20 条实时 Music 播放响应，在 Android 选档条件下分别交给两个正式包 | 1.2.5 交付 6 条，1.2.6 交付 8 条。2 条原报 `918` 的点播视频恢复地址交付。其余 11 条为 `920`，1 条为 `922` |
+| 免费账号 | 用户已在 1.2.4 真机确认登录、资料、会话验证、歌单和喜欢的歌曲。三次播放查询均为 HTTP 200 和 `923` | 本版没有该账号实测。缺少旧响应，不能判断其广告和签名条件是否改变。保留原登录机制及账号隔离 |
+| Premium | 本次没有可用的真实会员账号 | 未验证。会员标记不会替代曲目授权，也不保证可交付的媒体格式 |
 
-官方说明见 [YouTube Music 免费版及 Premium 对照](https://support.google.com/youtubemusic/answer/6313529)与 [Premium 权益范围](https://support.google.com/youtubemusic/answer/9266556)。官方应用的权益不会自动扩展至第三方播放器。请勿为了排查 `923` 而购买会员。
+同批对照没有重复请求两个版本的服务器，也没有保存响应。另一次对两首公开曲目的三语联网查询，均得到 `OK`、纯音频允许标记、2 个广告位、4 条待处理签名音轨及 0 条直接地址。它们在 1.2.6 仍为 `923`。
 
-## 官方广告播放能否接入
+**实播尚未通过。** 另用最终包分别进行了两轮公开搜索。Android 选档测试请求 12 条，取得 2 个 WebM Opus 地址。Apple 选档测试请求 10 条，取得 3 个 MP4 AAC 地址。这 5 次从发起音质查询到取得音源描述耗时 328–556 毫秒，含云端网络开销。5 次媒体读取均在云代理建立 HTTPS 隧道时收到 `CONNECT 403`，媒体 HTTP 状态未知，未取得音频字节。两轮检查均退出 2。没有实测首帧时间、持续播放、音质切换、媒体上报或外部播放器播放。各轮搜索结果会变化，不能推算全库成功率。
 
-[YouTube IFrame Player API](https://developers.google.com/youtube/iframe_api_reference) 能在页面中呈现官方播放器，并通过 JavaScript 接收播放事件。[YouTube 帮助](https://support.google.com/youtube/answer/132596)说明嵌入视频可以展示可跳过或不可跳过的插播广告。并非所有视频都允许嵌入，也不能保证嵌入时沿用应用内的 Music 登录会话。
+## 处理规则
 
-- [最低功能要求](https://developers.google.com/youtube/terms/required-minimum-functionality)涉及可见的播放器区域、至少 200 × 200 像素的视口、可用的控件及客户端标识。浏览器或宿主须按要求提供来源信息。
-- [开发者政策](https://developers.google.com/youtube/terms/developer-policies)限制干预广告、分离视频的音频组件和隐藏播放器等行为。插件不会屏蔽广告、将视频拆成音轨、创建隐藏播放器，或伪造验证和播放上报。
-- [Coda SDK v1](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/PluginSDK/GUIDE.md) 的 `AudioSource` 只能交付媒体地址和有限的格式信息。宿主没有提供可嵌入网页播放器的视图、控件和事件桥接、广告生命周期、YouTube 许可证或分段协议会话。媒体地址也不能附带自定义请求头。内置的两种解密方案不适用。
-- `openWebSession` 是隔离登录窗口。`openExternal` 可以启动外部浏览器，无法返回 Coda 可以控制的媒体会话。取流也可能由预加载或自动匹配触发，SDK 没有提供专用的用户点击回调。插件不会在后台弹网页、交付网页链接冒充音源或让用户重新授权。
+| 条件 | 1.2.6 的处理 |
+| --- | --- |
+| 播放状态 | 使用当前身份及 `WEB_REMIX` 的纯音频请求。拒绝登录失效、身份降为游客、地区或年龄限制、视频不符等情况。只有明确的会员拒绝归为 `911` |
+| 直播 | 真实直播、即将开始、流式地址及分段格式单独处理。有固定时长的点播也可能带 `liveStreamabilityRenderer` 的轮询和结束画面字段，仅凭这些字段不再报 `918` |
+| 广告 | 区分显式停用的旧配置、空预测记录、已填广告布局和服务插播点。实际或未知广告流程仍交给官方播放器。没有因跳过按钮或倒计时存在而执行跳过 |
+| 签名 | 保留平台已签地址的查询字节和顺序，识别表单里的已签地址或明文签名。`s` 需要播放器处理时不代签，不改写 `n`。`922` 指签名仍待处理或封装不可用，`923` 同时涉及广告流程。二者均不表示 DRM 或会员要求 |
+| 纯音频 | 明确拒绝仍报 `917`。若缺少可选的许可结构，必须同时有 `OK`、相符的视频 ID、独立音轨、带完成签名和有效期的 HTTPS 媒体地址、相符的音频 MIME。证据不足时保留 `934`。完整性由服务器在媒体请求阶段校验 |
+| 交付 | 优先采用可用的默认音轨。支持 MP4 AAC，Android 另支持 WebM Opus。显式编码优先，缺失时仅按已知音频容器与 itag 配对。区分动态范围压缩与 DRM。不把混合视频、清单、SABR 入口或需要自定义请求头的地址交给播放器 |
+| 音质 | 先看平台档位，缺失时用码率分类。实报码率优先，同轨文件大小与时长可用于估算并标 `≈`。只有档位时不虚构码率。高档受限时优先返回可用低档并标实际音质。没有可用源则保留 `no-stream` 供宿主换源 |
+| 缓存 | 音质查询和取流共享已完成的数据。每个会话最多缓存 4 首，常规搜索与首页使用另一组缓存。长期有效的响应最多保留 45 秒，媒体和响应有效期各预留一分钟。跟随请求最多等待首个请求 600 毫秒，取消后独立重试，不复用悬挂的 Promise |
 
-因此当前 SDK 不能在 Coda 播放队列内承载这套官方广告播放器。本项目只实现插件侧处理，不改动宿主。
+完整业务码见[诊断表](DIAGNOSTICS.md#播放与音质)。扩展网络权限、反复登录或购买 Premium 均不能保证解决 `923`。
 
-## 请求与交付检查
+## 播放器与宿主对照
 
-1. 游客走 `youtubei.googleapis.com`，登录账号走 `music.youtube.com`。均使用 `WEB_REMIX`，显式传递 `isAudioOnly: true`。登录请求保留当前会话和账号序号，拒绝后不更换客户端身份、账号或域名。每首歌的音质与取流共用短时结果，无额外会员查询。
-2. [YouTube.js Music](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/clients/Music.ts) 使用播放器上下文，[Actions](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/Actions.ts) 标明纯音频请求。插件沿用 [ytmusicapi](https://github.com/sigma67/ytmusicapi/blob/28e00ddc0fffb69d65656d18af35845d656b3096/ytmusicapi/mixins/browsing.py) 的近似日期版本提示。它可能与官方播放器当前版本不同，不能用于处理音轨签名。未运行远程播放器脚本，也不设置已完成年龄或内容验证的标志。
-3. 匿名对照中，保留原有版本提示时，原请求和显式请求纯音频都得到了 `OK`、纯音频允许标记和受限格式。仅请求纯音频而省略版本提示时，两首均为 `UNPLAYABLE`。样本只反映本次请求，不能推广为所有地区或账号的规则。
-4. [Metrolist 的解析器](https://github.com/MetrolistGroup/Metrolist/blob/cd348ce89b1ad333aeaa3f9e383764163f6f2000/shared/src/commonMain/kotlin/com/metrolist/shared/youtube/playback/DefaultStreamResolver.kt)与[媒体资源模型](https://github.com/MetrolistGroup/Metrolist/blob/cd348ce89b1ad333aeaa3f9e383764163f6f2000/shared/src/commonMain/kotlin/com/metrolist/shared/youtube/playback/PlaybackResource.kt)可协调原生播放器、过期续取、请求头、分段读取和 SABR。Coda 插件只能核实交付条件。不会把 SABR、清单、签名参数或 DRM 资源当作可播直连。
-5. 插件检查播放状态、曲目标识、纯音频许可、广告、DRM、签名、默认音轨、请求头、HTTPS 地址和有效期。只考虑平台单独提供且允许使用的音频资源，不处理混合视频。允许标记是一项必要技术检查，无法单独证明许可或可播放性。AAC 使用 MP4 封装，WebM Opus 限 Android。动态范围压缩与数字版权保护分开处理。
-6. 优先采用平台音质档位和实报码率，估算值标注 `≈`。同一档仅有受限音轨时显示受限原因。低档可用时返回实际低档，不会把受限档位标为可播。响应缓存最多 12 秒，短时地址按有效期缩短。没有取得可播放资源时不生成上报记录。
+- [YouTube.js 的 Music 客户端](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/clients/Music.ts)和[播放器](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/Player.ts)区分播放上下文、格式和签名。插件沿用 [ytmusicapi 的近似版本提示](https://github.com/sigma67/ytmusicapi/blob/28e00ddc0fffb69d65656d18af35845d656b3096/ytmusicapi/mixins/browsing.py)，它不提供签名结果。插件不下载或执行播放器代码。
+- [Metrolist 解析器](https://github.com/MetrolistGroup/Metrolist/blob/585c28bf6beb9a6933e3f53ebd94a63e1ff69dd7/shared/src/commonMain/kotlin/com/metrolist/shared/youtube/playback/DefaultStreamResolver.kt)及[媒体资源模型](https://github.com/MetrolistGroup/Metrolist/blob/585c28bf6beb9a6933e3f53ebd94a63e1ff69dd7/shared/src/commonMain/kotlin/com/metrolist/shared/youtube/playback/PlaybackResource.kt)将音质、资源有效期、请求头、分段读取和 SABR 交给原生播放层处理。插件复用了分开判断交付条件和资源寿命的思路。Coda 在收到地址后自行读取、探测和解码，不回传 CDN 失败事件，无法由插件在播放中替换失效地址。
+- [原版 SDK](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/PluginSDK/coda.d.ts) 的 `AudioSource` 只提供单一媒体 URL 与有限元数据。[Apple 端](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/Sources/Coda/Core/Plugins/ScriptAudioSource.swift)和 [Android 端](https://github.com/FeoEarth/Coda_Android/blob/e8fb81ad9f93c89dd0ac00305c687f524e47d193/app/src/main/java/org/feoearth/coda/plugins/PluginAudio.kt)都没有 YouTube 广告事件、许可证交换、分段数据源回调或队列内可见网页播放器接口。
+- [IFrame Player API](https://developers.google.com/youtube/iframe_api_reference)需要[可见的播放器与控件](https://developers.google.com/youtube/terms/required-minimum-functionality)。[嵌入广告](https://support.google.com/youtube/answer/132596)也包括不可跳过的广告。[可跳过的广告](https://support.google.com/youtube/answer/1205675)由官方播放器展示操作入口。`ui.openExternal` 可以打开官方页面，不能把它的媒体会话交给 Coda。使用非官方接口可能违反服务条款或触发账号限制，请参阅[平台政策](https://developers.google.com/youtube/terms/developer-policies)和[会员权益说明](https://support.google.com/youtubemusic/answer/6313529)。
 
-## 跨平台换源
+## 复核方法
 
-[Apple 原版](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/Sources/Coda/Core/Plugins/ScriptAudioSource.swift)与 [Android 宿主](https://github.com/FeoEarth/Coda_Android/blob/d4de5ea336b63f95f4afe8543819e98cb277f088/app/src/main/java/org/feoearth/coda/plugins/PluginAudio.kt)使用平台插件的歌曲搜索和取流接口。插件补充辨识歌手、专辑、时长和播放按钮里的歌曲 ID。匹配和候选顺序由宿主决定，跨平台实际播放依赖可用的其他音源和用户授权。
+开发者运行 `npm ci` 和 `npm run build` 后，可用 curl、FFmpeg 进行只读检查。
 
-保留 `no-stream` 让宿主识别已匹配但无法交付的曲目。没有声明纯音源插件专用的 `foreignSongs`，不会将其他平台的 ID 直接用作 YouTube ID。Android 可能把错误正文替换为统一说明，请看音质项的限制提示及导出记录中的业务码。
+```sh
+YTM_PLATFORM=android npm run live:playback
+YTM_PLATFORM=ios npm run live:playback
+YTM_PLATFORM=macos npm run live:playback -- --play
+```
+
+脚本只用游客模式，最多检查 12 条，尝试最多 3 个可交付媒体地址。每次请求前 512 KiB，限制响应大小，不跟随重定向。在内存中解码最多 3 秒，至少得到 2 秒非全零单声道 PCM 才判解码成功。`--play` 还要求本机 ffplay 正常结束。输出只含状态、格式、耗时、数量和布尔标记。退出码 1 表示工具或接口异常，2 表示本轮未完成解码或播放。此命令不验证手机扬声器、宿主控制或账号权益。
+
+真机先在游客模式试公开视频，再用已有免费账号核对同一版本、同一音质。若有 Premium 可自愿复核。请分开记录是否实际出声、能否拖动和换档、官方页面是否能打开及宿主换源结果。反馈只需设备、版本、业务码、HTTP 状态和大致耗时。请勿发送账号、指令、链接或完整响应。

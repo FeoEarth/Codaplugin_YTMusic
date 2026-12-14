@@ -265,7 +265,7 @@ test('an upsell in an error never overrides a login, verification, removal or ge
   }
 })
 
-test('DRM parameters and absent audio-only permission block direct URLs even for apparent high quality', async () => {
+test('DRM and unconfirmed generic addresses remain blocked even for apparent high quality', async () => {
   const high = aac({ audioQuality: 'AUDIO_QUALITY_HIGH', bitrate: 256000 })
   for (const [data, code] of [
     [player([high], { playabilityStatus: { status: 'OK' } }), 934],
@@ -309,4 +309,136 @@ test('a cached response cannot deliver playback or quality data after the accoun
   assert.equal(app.calls.length, 2)
   assert.ok(!app.calls[1].headers.Cookie && !app.calls[1].headers.Authorization)
   safe(app)
+})
+
+test('finite Music videos with a polling UI are VOD, but live broadcasts and segmented resources are not files', async () => {
+  const poll = { liveStreamabilityRenderer: { videoId: song.id, pollDelayMs: 10000, displayEndscreen: true } }
+  const data = player([aac({ contentLength: '3200000', approxDurationMs: '200000' })], {
+    videoDetails: { videoId: song.id, isLive: false, lengthSeconds: '200' },
+    playabilityStatus: { ...ok, liveStreamability: poll }
+  })
+  assert.equal((await source(appFor(data))).format, 'm4a')
+  for (const record of [
+    { ...data, videoDetails: { isLive: true, lengthSeconds: '200' } },
+    { ...data, videoDetails: { lengthSeconds: '0' } },
+    { ...data, microformat: { playerMicroformatRenderer: { liveBroadcastDetails: { isLiveNow: true } } } },
+    player([aac({ url: privateUrl + '&source=yt_live_broadcast' })]),
+    player([aac({ url: privateUrl + '&live=1' })])
+  ]) await denied(appFor(record), 918)
+  await denied(appFor(player([aac({ type: 'FORMAT_STREAM_TYPE_OTF' })])), 925)
+  await denied(appFor(player([aac({ targetDurationSec: 5 })])), 925)
+  await denied(appFor(player([], { streamingData: { formats: [aac({ url: undefined })], serverAbrStreamingUrl: privateUrl } })), 924)
+})
+
+test('configuration alone does not imply an ad, while a scheduled break, filled layout or skip UI still needs the player', async () => {
+  const inactive = { playerLegacyDesktopWatchAdsRenderer: { showInstream: false, showCompanion: false, useGut: false } }
+  const forecast = { adPlacementRenderer: { renderer: { clientForecastingAdRenderer: {} } } }
+  const config = { playerAds: [inactive], adPlacements: [forecast] }
+  assert.equal((await source(appFor(player([aac()], config)))).format, 'm4a')
+  await denied(appFor(player([signed], config)), 922)
+  const layout = { adSlotRenderer: { fulfilledLayout: {
+    playerBytesAdLayoutRenderer: { instreamVideoAdRenderer: { skipOffsetMilliseconds: 5000 } }
+  } } }
+  for (const active of [
+    { adSlots: [layout] }, { adSlots: [{ adSlotRenderer: { adSlotMetadata: {} } }] },
+    { playerAds: [{ playerLegacyDesktopWatchAdsRenderer: { showInstream: true } }] },
+    { playerAds: [{ ...inactive, skipAdRenderer: {} }] },
+    { adPlacements: [forecast, { adPlacementRenderer: { renderer: { adBreakServiceRenderer: {} } } }] },
+    { adBreaks: [{}] }, { playerAds: [null] }
+  ]) {
+    await denied(appFor(player([aac()], { ...config, ...active })), 920)
+    await denied(appFor(player([signed], { ...config, ...active })), 923)
+  }
+  await denied(appFor(player([{ ...signed, drmFamilies: ['protected'] }], { adSlots: [layout] })), 921)
+})
+
+const expires = () => Math.floor(Date.now() / 1000) + 3600
+const base = () => privateUrl + '&n=keep%2Bthis%3D&mime=audio%2Fmp4&itag=140&expire=' + expires()
+test('completed direct and form signatures keep byte order, including n and percent escapes', async () => {
+  const url = base()
+  const form = 'url=' + encodeURIComponent(url)
+  const finished = url + '&sig=abc.xyz%3D'
+  for (const track of [
+    aac({ url: finished }), aac({ url: finished, cipher: 's=unfinished' }),
+    aac({ url: undefined, cipher: 'url=' + encodeURIComponent(finished) }),
+    aac({ url: undefined, signatureCipher: form + '&sig=abc.xyz%3D&sp=sig' })
+  ]) {
+    const app = appFor(player([track], { playabilityStatus: { status: 'OK' } }))
+    assert.equal((await options(app))[0].restriction, undefined)
+    assert.equal((await source(app)).url, finished)
+    safe(app)
+  }
+  const plain = aac({ url: undefined, cipher: form + '&signature=abc.xyz' })
+  assert.equal((await source(appFor(player([plain])))).url, url + '&signature=abc.xyz')
+  for (const suffix of ['&s=abc', '&sig=a&sig=b', '&sp=n&sig=abc', '&sig=abc%26s%3Dother',
+    '&url=bad&sig=x', '&sig=%ZZ', '&%73ig=x', '&sig=x&signature=y', '&sig=x&s=y']) {
+    await denied(appFor(player([aac({ url: undefined, signatureCipher: form + suffix })])), 922)
+  }
+  await denied(appFor(player([aac({ url: finished + '&s=challenge' })])), 922)
+  await denied(appFor(player([aac({ url: finished + '&%65xpire=1' })])), 929)
+  await denied(appFor(player([aac({ url: finished.replace('audio%2F', 'video%2F') })])), 928)
+  await denied(appFor(player([aac({ url: finished, itag: 141 })])), 928)
+})
+
+test('a missing audio renderer needs a matching signed audio resource and can never override an explicit refusal', async () => {
+  const url = base() + '&sig=abc'
+  const implicit = { playabilityStatus: { status: 'OK' } }
+  const data = player([aac({ url })], implicit)
+  await denied(appFor({ ...data, videoDetails: {} }), 934)
+  await denied(appFor(player([aac({ url: base() })], implicit)), 934)
+  await denied(appFor(player([aac({ url: privateUrl + '&sig=abc&expire=' + expires() })], implicit)), 934)
+  await denied(appFor({ ...data, playabilityStatus: { status: 'OK', audioOnlyPlayability: {
+    audioOnlyPlayabilityRenderer: { audioOnlyAvailability: 'FEATURE_AVAILABILITY_DISABLED' }
+  } } }), 917)
+  await denied(appFor({ ...data, playabilityStatus: { status: 'UNPLAYABLE',
+    reason: 'Only available with YouTube Music Premium' } }), 911, 'membership-required')
+  const tier = aac({ url, bitrate: undefined, mimeType: 'audio/mp4', itag: 140, audioQuality: 'AUDIO_QUALITY_MEDIUM' })
+  const app = appFor(player([tier], implicit))
+  assert.equal((await options(app))[0].title, 'AAC')
+  assert.equal((await source(app)).bitrate, undefined)
+  assert.equal((await source(app)).quality, 'higher')
+  await denied(appFor(player([{ ...tier, mimeType: 'audio/mp4; codecs="avc1"' }])), 927)
+  await denied(appFor(player([{ ...tier, mimeType: 'audio/mp4; codecs="mp4a.40.2"; codecs="avc1"' }])), 927)
+})
+
+test('quality and playback share a slow healthy read, and remain independent after a lost owner or a search burst', async () => {
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const app = host(async c => {
+    if (c.path === 'player') { await pause(280); return reply(player([aac()])) }
+    return reply({ contents: { musicShelfRenderer: { contents: [] } } })
+  })
+  await Promise.all([options(app), source(app), options(app)])
+  assert.equal(app.calls.length, 1)
+  for (let i = 0; i < 11; i++) await app.caps['search@1'].searchSongs('other' + i, 1, 0)
+  await source(app)
+  assert.equal(app.calls.filter(c => c.path === 'player').length, 1)
+  let release
+  const lost = host(() => !release ? new Promise(done => { release = done }) : reply(player([aac()])))
+  const owner = options(lost)
+  assert.equal((await Promise.race([source(lost), pause(1400)]))?.format, 'm4a')
+  release(reply(player([signed])))
+  await owner
+  assert.equal((await source(lost)).format, 'm4a')
+  assert.equal(lost.calls.length, 2)
+})
+
+test('CDN absolute expiry can invalidate a long-lived player response and the next read renews it', async () => {
+  let now = Date.now(), requests = 0
+  const clock = class extends Date { static now() { return now } }
+  const app = host(() => {
+    const url = privateUrl + '&expire=' + (Math.floor(now / 1000) + (++requests === 1 ? 68 : 3600))
+    return reply(player([], { streamingData: { adaptiveFormats: [aac({ url })], expiresInSeconds: '3600' } }))
+  }, { clock })
+  const first = await source(app)
+  now += 5000
+  assert.equal((await source(app)).url, first.url)
+  now += 4000
+  const next = await source(app)
+  assert.notEqual(next.url, first.url)
+  now += 39000
+  assert.equal((await source(app)).url, next.url)
+  assert.equal(requests, 2)
+  now += 7000
+  await source(app)
+  assert.equal(requests, 3)
 })

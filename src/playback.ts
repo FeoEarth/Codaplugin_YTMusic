@@ -1,6 +1,8 @@
 import type { Capabilities, QualityOption } from '../sdk/coda'
-import { audio, Issue, tiers } from './audio'
+import { audio, tiers } from './audio'
+import { Issue } from './delivery'
 import type { Client } from './client'
+import type { OfficialPlayer } from './official'
 import { videoId } from './items'
 import { type Raw, errorCode, label, str } from './tree'
 
@@ -27,9 +29,10 @@ const errors: Record<Issue, [string, string?]> = {
   [Issue.AudioUnconfirmed]: ['no-stream', 'player-unconfirmed']
 }
 
-function explanation(api: Client, code: Issue) {
+function explanation(api: Client, code: Issue, command?: string) {
   const [kind, message] = errors[code]
-  return '[' + code + '] ' + api.text(message || kind)
+  const hint = command ? api.text('player-open') + ' ' + command + ' · ' : ''
+  return '[' + code + '] ' + hint + api.text(message || kind)
 }
 
 function reject(api: Client, code: Issue, structure: Record<string, number | boolean> = {}): never {
@@ -51,6 +54,7 @@ function refusal(status: Raw) {
   if (/not found|removed|已移除|已删除|已刪除/i.test(reason)) return Issue.Removed
   const noMembership = /\bno (?:premium|subscription|membership) (?:is )?required|(?:不需要|无需|無需).{0,12}(?:会员|會員|premium)/i.test(reason)
   const membership = /^(?:youtube (?:music )?)?premium[.!]?$/i.test(primary || secondary) ||
+    /\bonly (?:available|playable) with (?:a )?(?:youtube (?:music )?)?premium\b/i.test(reason) ||
     /\b(?:members?[- ]only|only (?:available )?(?:to|for) (?:\w+ ){0,4}(?:members|subscribers)|(?:premium|subscription|membership) (?:is )?required|requires? (?:a |an )?(?:youtube (?:music )?)?(?:premium|membership|subscription))\b/i.test(reason) ||
     /(?:仅限|僅限|需要|仅供|僅供|只有|必须|必須).{0,18}(?:会员|會員|Premium|订阅者|訂閱者)|(?:会员|會員|Premium)(?:专享|專享|限定|专属|專屬)/i.test(reason)
   if (membership && !noMembership) return Issue.Membership
@@ -92,22 +96,24 @@ async function available(api: Client, id: string) {
   }
   api.check()
   authorize(api, data, id)
-  return { ...audio(data, String(api.coda.device.platform) === 'android'),
+  return { ...audio(data, String(api.coda.device.platform) === 'android', id),
     tracking: str(data.playbackTracking?.videostatsPlaybackUrl?.baseUrl) }
 }
 
-export function playback(api: Client): Capabilities {
+export function playback(api: Client, official: OfficialPlayer): Capabilities {
   const reports = new Map<string, { url: string, until: number }>()
   return {
     'playback.audio@1': {
       namesOwnTiers: true,
       async qualityOptions(song): Promise<QualityOption[]> {
-        const { best, reason, shape } = await available(api, song.id || '')
+        const id = song.id || ''
+        const { best, playable, reason, shape } = await available(api, id)
         api.check()
         if (!best.length) return reject(api, reason, shape)
-        // SDK v1 supports real but unavailable tiers through restriction.
+        const command = !playable.length && [Issue.Ads, Issue.AdsAndCipher, Issue.Cipher, Issue.License,
+          Issue.ServerAbr, Issue.Manifest, Issue.Live, Issue.AudioUnconfirmed].includes(reason) && official.offer(id)
         return best.map(({ quality, title, blocked }) => blocked
-          ? { quality, title, restriction: explanation(api, blocked) } : { quality, title })
+          ? { quality, title, restriction: explanation(api, blocked, command || undefined) } : { quality, title })
       },
       async getAudioSource(song, requested) {
         const id = song.id || ''

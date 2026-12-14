@@ -53,10 +53,10 @@
   "player-denied": "YouTube has not authorized playback of this item.",
   "player-audio": "Audio-only playback is unavailable for this item.",
   "player-live": "This live stream requires the official player.",
-  "player-ads": "This track needs the official ad player. Use YouTube Music or another source in Coda.",
-  "player-drm": "Protected audio requires a playback license in the official player.",
-  "player-cipher": "This track needs the official player for signing. Try YouTube Music or another source.",
-  "player-ads-cipher": "Ads and signing require the official player. Use YouTube Music or choose another source in Coda.",
+  "player-ads": "Ads require the official player. You can switch sources.",
+  "player-drm": "Protected audio needs a license in the official player.",
+  "player-cipher": "Signing requires the official player. You can switch sources.",
+  "player-ads-cipher": "Ads and signing need the official player. Try another source.",
   "player-manifest": "This streaming protocol requires the official player.",
   "player-codec": "No compatible audio format is available on this platform.",
   "player-address": "The audio URL could not be verified.",
@@ -71,5 +71,6 @@
   "channel-music-permission": "Coda blocked the channel request to music.youtube.com. Check the plugin version and network permissions.",
   "channel-music-permission-android": "Open Manage permissions → Advanced network settings. Enable music.youtube.com, save changes at the top and sign in again.",
   "channel-music-permission-hint": "music.youtube.com blocked. Advanced network settings → enable and save.",
-  "player-unconfirmed": "Audio-only access was not confirmed. Use YouTube Music or another source."
+  "player-unconfirmed": "Standalone audio unavailable. You can switch sources.",
+  "player-open": "Open YouTube Music via search"
 }

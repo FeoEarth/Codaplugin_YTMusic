@@ -2,12 +2,12 @@
   "coda": 1,
   "id": "youtube-music",
   "name": "YouTube Music",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "author": "FeoEarth",
   "description": {
-    "zh-Hans": "非官方 YouTube Music 音乐库、发现与歌词。仅支持平台授权的直连音频。",
-    "zh-Hant": "非官方 YouTube Music 音樂庫、探索與歌詞。僅支援平台授權的直連音訊。",
-    "en": "Unofficial YouTube Music library, discovery and lyrics. Playback requires an authorized direct stream."
+    "zh-Hans": "非官方 YouTube Music，支持音乐库、歌词和公开视频搜索。部分曲目需用官方播放器。",
+    "zh-Hant": "非官方 YouTube Music，支援音樂庫、歌詞和公開影片搜尋。部分曲目需用官方播放器。",
+    "en": "Unofficial YouTube Music library, lyrics and video search. Some tracks require the official player."
   },
   "main": "index.js",
   "host": ">=0.1.7",
@@ -31,9 +31,9 @@
       "coda.home@1", "coda.charts@1", "coda.browse@1", "coda.comments@1"
     ],
     "enableNotice": {
-      "zh-Hans": "支持游客及隔离网页登录。Android 登录报 744 时，在权限管理 → 高级网络设置单独开启 www.youtube.com，保存更改后重试。受保护或含广告的音源无法播放。",
-      "zh-Hant": "支援訪客及隔離網頁登入。Android 登入出現 744 時，在權限管理 → 進階網路設定單獨開啟 www.youtube.com，儲存變更後重試。受保護或含廣告的音源無法播放。",
-      "en": "Guest access and isolated web sign-in are available. For error 744 on Android, open Manage permissions → Advanced network settings. Enable www.youtube.com, save changes and retry. Protected and ad-supported streams cannot play in Coda."
+      "zh-Hans": "使用非官方接口可能违反服务条款，触发账号风控或限制。可用游客模式。部分音频、广告和直播需用官方播放器。Android 登录报 744 时，在权限管理 → 高级网络设置单独开启 www.youtube.com 并保存。",
+      "zh-Hant": "使用非官方介面可能違反服務條款，觸發帳號安全審查或限制。可用訪客模式。部分音訊、廣告和直播需用官方播放器。Android 登入出現 744 時，在權限管理 → 進階網路設定單獨開啟 www.youtube.com 並儲存。",
+      "en": "Unofficial API use may violate the Terms of Service and trigger account checks or restrictions. Guest mode is available. Some tracks, ads and live streams require the official player. For Android error 744, enable only www.youtube.com in Advanced network settings and save."
     }
   }]
 }

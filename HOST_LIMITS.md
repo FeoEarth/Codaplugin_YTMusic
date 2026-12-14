@@ -1,10 +1,10 @@
 # 登录宿主协议限制
 
-本报告针对 YouTube Music 1.2.5。宿主源码和预加载脚本仅读取，所有修改均在独立插件仓库。1.2.2 的业务码 `736` 表明 `webLogin` 已经通过本地 Cookie 配对检查，读取了活动账号头，随后在频道列表中没有认出账号条目。此码不能确定具体缺失的字段，也不能证明 WebView 已完成全部加载。
+本报告针对 YouTube Music 1.2.6。宿主源码和预加载脚本仅读取，所有修改均在独立插件仓库。1.2.2 的业务码 `736` 表明 `webLogin` 已经通过本地 Cookie 配对检查，读取了活动账号头，随后在频道列表中没有认出账号条目。此码不能确定具体缺失的字段，也不能证明 WebView 已完成全部加载。
 
 ## Android 兼容宿主
 
-检查版本为 [FeoEarth/Coda_Android `d4de5ea`](https://github.com/FeoEarth/Coda_Android/tree/d4de5ea336b63f95f4afe8543819e98cb277f088/app/src/main/java/org/feoearth/coda/plugins)。
+本地只读检查版本为 [FeoEarth/Coda_Android `d4de5ea`](https://github.com/FeoEarth/Coda_Android/tree/d4de5ea336b63f95f4afe8543819e98cb277f088/app/src/main/java/org/feoearth/coda/plugins)。 已比对 [e8fb81a](https://github.com/FeoEarth/Coda_Android/tree/e8fb81ad9f93c89dd0ac00305c687f524e47d193)，本次核查的播放和脚本桥接文件相同。
 
 ### 域名声明与升级授权
 
@@ -42,8 +42,12 @@
 
 ## 播放与诊断
 
-1.2.4 免费账号真机的三次 `923` 都表示广告流程与音轨签名处理同时存在。即使 HTTP 200 且服务返回纯音频允许标记，也可能缺少可交付给 Coda 的资源。详见[官方嵌入播放器、账号条件与 SDK 对照](PLAYBACK.md)。
+1.2.4 免费账号真机三次返回 `923`，旧版按广告和签名字段的存在判断。缺少当时的响应，无法确认是否命中新版能处理的分支。即使 HTTP 200 且服务返回纯音频允许标记，也可能缺少可交付给 Coda 的资源。详见[官方嵌入播放器、账号条件与 SDK 对照](PLAYBACK.md)。
 
 SDK v1 的 `AudioSource` 交付单一媒体地址。没有 YouTube 官方播放器、广告播放流程、额外请求头或 YouTube DRM 许可证交换接口。`QualityOption.restriction` 可说明已识别档位的限制。Android 的 `PluginAudio.kt` 会读出这一属性。插件对齐 `PluginMedia.kt` 的 16,384 字符媒体地址上限。实际可播放性还取决于宿主媒体访问策略与设备解码器。`932` 和 `933` 仅覆盖插件查询播放信息时的权限拦截。交付地址后的媒体加载由宿主管理，SDK 没有向插件回传具体网络和解码故障。
 
 `SourceError.details` 可以携带脱敏结构计数，Android 文本导出只保留固定摘要字段。插件把最有用的结构特征编码到三位业务码，详见[对照表](DIAGNOSTICS.md)。SDK 没有向插件开放写入诊断文件的接口。成功返回音质列表时，受限档位在 `restriction` 中标明原因，宿主可能只记录一次成功调用。
+
+### 官方播放器
+
+`ui.openExternal` 仅用于用户在同一运行实例提交音质提示里的临时指令。Android 可能要求确认，Apple 端可以直接交给系统。该接口没有向插件回传浏览器播放状态的通道。预加载、换源、音质查询、输入建议和下载探测都不会主动打开网页。宿主若不显示受限档位、回收插件运行实例或未把指令交给该插件的歌曲搜索，入口可能不可用。此时可直接使用官方客户端。插件未声明任何新增 SDK 能力。

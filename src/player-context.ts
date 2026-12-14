@@ -1,0 +1,46 @@
+import { type Raw, rows, positive } from './tree'
+
+// The legacy renderer is also sent as an empty ad configuration. An actual
+// slot, a service break, an enabled ad path or an unknown shape needs the UI.
+function inactiveAd(item: Raw) {
+  const config = item.playerLegacyDesktopWatchAdsRenderer
+  if (!config || typeof config !== 'object' || Array.isArray(config) ||
+      !Object.keys(item).every(k => k === 'playerLegacyDesktopWatchAdsRenderer' || k === 'trackingParams')) return false
+  return config.showInstream === false && config.showCompanion === false && !config.useGut &&
+    Object.keys(config).every(k => ['showInstream', 'showCompanion', 'useGut', 'playerAdParams', 'gutParams'].includes(k))
+}
+
+function entries(value: unknown) {
+  return Array.isArray(value) ? value.length : value ? 1 : 0
+}
+
+function emptyForecast(item: Raw) {
+  const placement = item.adPlacementRenderer
+  const renderer = placement?.renderer
+  const forecast = renderer?.clientForecastingAdRenderer
+  return !!forecast && typeof forecast === 'object' && !Array.isArray(forecast) &&
+    !Object.keys(forecast).length && Object.keys(renderer).length === 1 &&
+    Object.keys(placement).every(k => ['renderer', 'config', 'trackingParams'].includes(k)) &&
+    Object.keys(item).length === 1
+}
+
+export function advertising(data: Raw) {
+  const adSlots = entries(data.adSlots), adPlacements = entries(data.adPlacements), playerAds = entries(data.playerAds)
+  const inactive = rows(data.playerAds).filter(inactiveAd).length
+  const forecasts = rows(data.adPlacements).filter(emptyForecast).length
+  const filled = rows(data.adSlots).filter(entry => !!entry.adSlotRenderer?.fulfilledLayout).length
+  const breaks = rows(data.adPlacements).filter(entry => !!entry.adPlacementRenderer?.renderer?.adBreakServiceRenderer).length
+  return { adSlots, adPlacements, playerAds, inactive, forecasts, filled, breaks,
+    needsAdPlayer: !!(adSlots || adPlacements > forecasts || playerAds > inactive || entries(data.adBreaks)) }
+}
+
+export function live(data: Raw) {
+  const video = data.videoDetails
+  const broadcast = data.microformat?.playerMicroformatRenderer?.liveBroadcastDetails
+  if (video?.isLive || video?.isUpcoming || video?.musicVideoType === 'MUSIC_VIDEO_TYPE_LIVE' ||
+      broadcast?.isLiveNow) return true
+  // Observed on finite public videos too: videoId, pollDelayMs and
+  // displayEndscreen alone describe a polling UI, not a live transport.
+  return !!(video?.isLiveContent || data.playabilityStatus?.liveStreamability) &&
+    !positive(video?.lengthSeconds) && !broadcast?.endTimestamp
+}

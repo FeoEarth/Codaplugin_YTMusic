@@ -36,7 +36,7 @@ function syncBridge(name, args) {
   }
 }
 let denyWeb = false, lastToast = ''
-let missingList = false, blockedPlayer = false
+let missingList = false, blockedPlayer = false, finiteVideo = false, opened = 0
 let response, partialLogin = false, noHandle = false, selected = false, dropSearch = false, searchSent
 const encoded = () => typeof response === 'string' ? response : JSON.stringify(response)
 function asyncBridge(name, key, args) {
@@ -49,6 +49,11 @@ function asyncBridge(name, key, args) {
     result = fixture.web(setup.device.platform, args[0])
     if (partialLogin) result.cookies = result.cookies.slice(-1)
   }
+  else if (name === 'ui.openExternal') {
+    if (args[0] !== 'https://music.youtube.com/watch?v=abcdefghijk') throw Error('external destination')
+    opened++
+    result = null
+  }
   else if (name === 'net.fetch') {
     const init = args[0]
     const body = init.url.startsWith('https://oauth2.googleapis.com/') ?
@@ -58,7 +63,15 @@ function asyncBridge(name, key, args) {
       searchSent()
       return // the native request will never call this invocation back
     }
-    if (blockedPlayer && init.url.includes('/player?')) {
+    if (finiteVideo && init.url.includes('/player?')) {
+      const url = 'https://test.googlevideo.com/videoplayback?mime=audio%2Fmp4&expire=' + (Math.floor(Date.now()/1000) + 3600)
+      response = {
+        videoDetails: { videoId: body.videoId, lengthSeconds: '180' },
+        playabilityStatus: { status: 'OK', liveStreamability: { liveStreamabilityRenderer: { pollDelayMs: 1000 } } },
+        streamingData: { adaptiveFormats: [{ mimeType: 'audio/mp4', itag: 140, bitrate: 128000,
+          signatureCipher: 'url=' + encodeURIComponent(url) + '&sig=ready&sp=sig' }] }
+      }
+    } else if (blockedPlayer && init.url.includes('/player?')) {
       response = { playabilityStatus: { status: 'OK' }, adSlots: [{}], streamingData: { adaptiveFormats: [
         { mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128000, signatureCipher: 'sensitive-signature' }
       ] } }
@@ -168,7 +181,16 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
         playbackError.details.structure?.cipher !== 1 || JSON.stringify(playbackError).includes('sensitive-signature')) {
       throw Error('lost playback diagnostic')
     }
+    const command = choices[0].restriction.match(/ytopen[0-9]{6}/)?.[0]
+    if (!command || opened) throw Error('external intent missing')
+    await invoke('search@1', 'searchSongs', [command, 2, 0])
+    await invoke('search@1', 'searchSongs', [command, 2, 0])
+    if (opened !== 1) throw Error('incorrect handoff count')
     blockedPlayer = false
+    finiteVideo = true
+    const resolved = await invoke('playback.audio@1', 'getAudioSource', [{ id: '12345678901' }, 'higher'])
+    if (resolved.format !== 'm4a' || !resolved.url.endsWith('&sig=ready')) throw Error('signed VOD')
+    finiteVideo = false
     if (android) {
       const sent = new Promise(resolve => { searchSent = resolve })
       const search = () => invoke('search@1', 'searchSongs', ['cancel-probe', 4, 0])

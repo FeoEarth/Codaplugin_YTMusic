@@ -1,49 +1,41 @@
-# YouTube Music 1.2.5 for Coda
+# YouTube Music 1.2.6 for Coda
 
-**本版修复专辑与关注歌手的部分 HTTP 200 解析失败，改进播放限制判断和跨平台换源。** 保留已通过真机验收的直接网页登录、会话、歌单和喜欢的歌曲功能。升级无需新增权限或重登。使用插件无需购买 Premium。
+**本版修复了部分公开视频被判成直播的问题，新增视频搜索和官方播放器入口。游客测试取得了音频地址，尚未验证真机出声。** 保留直接网页登录、原有账号和音乐库，不增加网络权限。
 
-[下载 youtube-music.codaplugin](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.5/youtube-music.codaplugin) · [持续订阅](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json) · [校验清单](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.5/SHA256SUMS) · [完整源码](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/v1.2.5)
+[下载正式包](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin) · [持续订阅](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json) · [SHA-256 清单](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/SHA256SUMS) · [完整源码](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/v1.2.6)
 
-## 播放结论
+## 怎么用
 
-**本版没有实现 `923` 曲目的插件内播放。** `923` 表示平台要求广告流程，且所有识别到的音轨都需要官方播放器处理签名。Coda SDK v1 只能接收媒体地址，无法在队列中呈现官方嵌入播放器、广告和控件，也没有 YouTube 许可交换及 SABR 播放接口。遇到此码可使用官方播放器或在 Coda 换用其他已授权音源。
+- 在 YouTube Music 的歌曲搜索里输入 `video: 关键词` 或 `视频：关键词`。也可以粘贴 YouTube Music、YouTube 的 `watch` 链接或 `youtu.be` 短链。
+- 若音质限制提示里出现 `ytopen` 加六位数字，在同一插件的歌曲搜索中输入这条指令。系统会打开官方播放页。指令五分钟内有效，只能使用一次。可跳过广告由用户在官方界面操作。
+- 官方页面使用浏览器或 App 自己的会话，播放不进入 Coda 队列。若看不到指令，可在 Coda 换源。`923` 仍可能出现，单凭此码无法推断需要 Premium。
 
-| 账号 | 验证范围 |
+## 播放实测
+
+| 条件 | 结果 |
 | --- | --- |
-| 游客 | 1.2.5 对两首公开样本的请求均返回 HTTP 200 和纯音频允许标记。每次响应有 2 个广告位、4 条需签名的音轨、0 条直连。两档音质都显示受限，取流返回 `923` |
-| 免费账号 | 根据用户的 1.2.4 真机验收，网页登录、资料、会话验证、歌单与喜欢的歌曲均成功，三次取流均为 `923`。1.2.5 保留相同的安全限制，仍需真机验证 |
-| Premium | 未取得真实账号测试结果。官方会员权益不保证第三方插件能获得可播直连。不会根据会员状态跳过任何授权检查 |
+| 游客版本对照 | 同一批 20 条真实公开视频响应，在 Android 选档下，1.2.5 交付 6 条地址，1.2.6 交付 8 条。修复两条 `918` 误判，原来可交付的六条均保留。另有 11 条 `920` 和 1 条 `922` |
+| 游客媒体读取 | 用最终安装包另测，Android 选档 12 条取得 2 个 Opus 地址，Apple 选档 10 条取得 3 个 AAC 地址。五次读取均在云代理建立连接时收到 `CONNECT 403`，没有收到媒体服务器的 HTTP 响应。解码及播放检查均未通过 |
+| 游客歌曲与官方 MV | 两条对照曲目均返回 HTTP 200、两个广告位和四条待签名音轨。两档均显示受限，Coda 内取流仍为 `923` |
+| 免费账号 | 1.2.4 真机已验证登录、资料、会话、歌单和喜欢的歌曲。此前三次取流均报 `923`。本版没有真实免费账号的播放结果 |
+| Premium | 未使用真实会员账号。插件不把订阅作为使用前提，会员状态也不保证每首歌都能在 Coda 内播放 |
 
-本次没有在 Coda 成功实播，也未做真实播放上报。详见[官方播放器要求、请求对照与 SDK 限制](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.5/PLAYBACK.md)。
+上述选档通过安装包内的脚本执行。宿主设备出声、首帧时间、拖动、换档、跨源播放、外部播放器跳转与播放上报仍待真机验收。没有进行真实账号写操作。
 
-## 修复内容
+## 本版变更与验证
 
-- `getUserAlbums` 和 `getFollowedArtists` 支持选中标签页、嵌套分区、网格、列表、空库提示以及两类分页游标。正确读取专辑标题的目录 ID 和已订阅频道。登录提示、未知页面和异常游标继续返回错误，新增 `940–947` 诊断。
-- 在原有 Music 会话下明确请求纯音频。区分登录、验证、地区、会员、响应解析和交付限制。补充 DRM 参数、纯音频授权和缓存有效期检查。用户退出或切换账号后不交付旧会话的缓存结果。
-- 暂无可用音源时保留 `no-stream` 和受限音质说明。补充歌手、专辑、时长与播放按钮中的歌曲 ID，供宿主跨平台匹配。实际换源由宿主决定。
-- 保留请求取消隔离、首页缓存和分类分页。未修改任何宿主仓库。未增加域名、权限、登录步骤或外部依赖。
+- 区分已签名地址、待签名音轨、停用的广告配置、广告插播、会员拒绝与 DRM。明确拒绝纯音频播放时不交付地址。缺少可选许可字段时核实视频 ID、独立音频格式、地址签名与时效。
+- 按真实档位选择默认音轨，服务未给出码率时保留已知档位。可用低档作为回退。播放缓存和搜索分开，校验地址及响应有效期。并发取流不会永久等待已经取消的请求。
+- TypeScript 与 104 项离线测试通过，零跳过。正式包和导入包在 JavaScriptCore 的 iOS、macOS 配置以及 QuickJS 的 Android 配置下均通过 15 个能力、52 个方法的桥接检查。使用真实宿主预加载代码，原生回调为测试替身。
+- 简中、繁中、英文各通过 37 项游客只读检查，各有 2 项取流受限。公开认证诊断 8 项通过，6 项因音乐站或主站在云端不可达而受限。SDK 摘要、工作流静态检查和独立桌面实验工具测试通过。
+- 安装包随本仓库标签保存，订阅和下载链接直接引用该版本。未运行 GitHub Actions。
 
-## 回归验证
-
-2026-12-14 在 Linux 上验证。离线场景使用合成响应，真实联网请求仅使用游客身份。
-
-| 检查 | 结果 |
-| --- | --- |
-| 安装包对照 | 同一组合成的已登录空库提示，1.2.4 两个接口均报 `invalid-response`，1.2.5 均返回空集合。两版对含广告与签名的样本均拒绝取流。真机未提供两类收藏的响应结构，尚不能确认覆盖该账号的实际页面 |
-| 本地测试 | TypeScript 检查和 91 项测试通过，0 跳过。覆盖游客、免费、Premium 及会员状态未知的模拟响应、受限档位、跨源匹配、私有库、取消与缓存等 |
-| 双运行时 | 正式包和高级导入版在 JavaScriptCoreGTK 的 iOS、macOS 配置及 QuickJS 的 Android 配置共 6 组通过，每组覆盖 15 项能力、52 个方法。使用原版宿主 JS 预加载脚本与模拟原生回调。iPadOS 共用 iOS 接口 |
-| 游客联网 | 简中、繁中、英文各 29 次请求，各 34 项通过，0 项失败，另各 2 次取流受限。每种语言的 10 个搜索候选都含歌手与时长 |
-| 匿名认证 | 8 项通过。匿名专辑和关注歌手请求均可收到 HTTP 200 的游客响应。云端对音乐及 www 站点的 6 项探测受网络限制 |
-| 构建和 SDK | 原版 SDK `1e8deb6` 声明逐字节一致，核对 Android `d4de5ea`。独立目录更换时区重建，两个安装包、索引、更新元数据和校验清单逐字节一致。本地工作流语法、独立实验工具的回环、Go 竞态和静态检查通过 |
-
-真机请沿用现有账号查看专辑与关注歌手，与官方音乐库核对数量，并检查受限音质提示和换源。若失败，请仅反馈插件及宿主版本、方法名、业务码和 HTTP 状态。不要发送凭据、个人收藏、播放链接或原始响应。[业务码对照表](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.5/DIAGNOSTICS.md)
+非官方接口可能变化，使用可能违反服务条款或触发账号风控。服务端和设备均可能限制播放。若反馈问题，仅需提供设备与版本、账号类型、业务码、HTTP 状态和是否出声。请勿发送凭据、指令、链接或原始响应。
 
 正式包 SHA-256
 
 ```text
-32d652780f07c4d8f9a0c9fedee617bf3bc78ad318b13a5d14d2691e9d16f4ef
+03b3acd3a7286a365c15079b264cf7c87d2a7544efcece5fc814016762337e6d
 ```
 
-安装包存放在版本标签下，未经作者签名。订阅只发布正式包。全部构建和发布均在本地执行，未运行 GitHub Actions。
-
-[本版索引](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.5/index.json) · [更新元数据](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.5/update.json) · [登录指南](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.5/LOGIN.md) · [高级导入版](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.5/advanced/README.md)
+[播放核查及复核方法](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.6/PLAYBACK.md) · [业务码](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.6/DIAGNOSTICS.md) · [登录指南](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.6/LOGIN.md) · [手动导入版](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.6/advanced/README.md) · [本版索引](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/index.json) · [更新元数据](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/update.json)

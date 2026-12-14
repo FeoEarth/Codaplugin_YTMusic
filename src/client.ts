@@ -1,4 +1,5 @@
 import type { Coda, CodaResponse, FetchInit } from '../sdk/coda'
+import { playerTTL } from './delivery'
 import type { OAuth } from './oauth'
 import { type CookieLogin, visitorId } from './session'
 import { statusCode } from './diagnostics'
@@ -35,21 +36,13 @@ function failure(status: number) {
   }
 }
 
-// Cache only while the host still has a minute to start playback.
-function playerTTL(data: Raw) {
-  const seconds = data.streamingData?.expiresInSeconds
-  if (seconds == null) return 12_000
-  if (typeof seconds !== 'number' && typeof seconds !== 'string') return 0
-  const lifetime = Number(seconds)
-  return Number.isFinite(lifetime) ? Math.min(12_000, Math.max(0, lifetime * 1000 - 60_000)) : 0
-}
-
 // Native requests and timers belong to one invocation. Android can remove both
 // on cancel without settling the JS promise. Share data, never that promise.
 type Entry = { until: number, data?: Raw, completed: number }
 type ReadOptions = { fresh?: boolean, timed?: boolean, cursor?: string, deadline?: number, cache?: 'home' | 'directory' | 'preview' }
 export class Client {
   private entries = new Map<string, Entry>()
+  private players = new Map<string, Entry>()
   private visitor = ''
   private nextSlot = 0
   private pausedUntil = 0
@@ -73,9 +66,9 @@ export class Client {
     this.disposed = true
     this.login = undefined
     this.visitor = ''
-    this.entries.clear()
+    this.invalidate()
   }
-  invalidate() { this.entries.clear() }
+  invalidate() { this.entries.clear(); this.players.clear() }
 
   async read(path: Read, body: Raw, options: ReadOptions = {}): Promise<Raw> {
     this.check()
@@ -83,42 +76,45 @@ export class Client {
     const home = options.cache === 'home'
     const directory = options.cache === 'directory'
     const group = !!options.cache
-    const hit = this.entries.get(key)
+    const player = path === 'player'
+    const entries = player ? this.players : this.entries
+    const windowMs = group ? 1500 : player ? 600 : 200
+    const hit = entries.get(key)
     if (hit && hit.until > Date.now()) {
       if (hit.data && (!options.fresh || home && Date.now() - hit.completed < 1000)) {
-        this.entries.delete(key)
-        this.entries.set(key, hit)
+        entries.delete(key)
+        entries.set(key, hit)
         return hit.data
       }
       if (!hit.data && (!options.fresh || home)) {
         // A follower owns its timers. Give a healthy read a short opportunity
         // to publish, then issue an independent read even if the owner vanished.
-        const delay = group ? 100 : 50
-        for (let n = 0; n < (group ? 15 : 4); n++) {
+        const delay = group ? 100 : player ? 30 : 50
+        for (let n = 0; n < windowMs / delay; n++) {
           await wait(delay)
           this.check()
-          const published = this.entries.get(key)
+          const published = entries.get(key)
           if (!published || published.until <= Date.now()) break
           if (published.data) return published.data
         }
       }
     }
-    const entry: Entry = { until: Date.now() + (group ? 1500 : 200), completed: 0 }
-    this.entries.delete(key)
-    this.entries.set(key, entry)
-    if (this.entries.size > 10) this.entries.delete(this.entries.keys().next().value!)
+    const entry: Entry = { until: Date.now() + windowMs, completed: 0 }
+    entries.delete(key)
+    entries.set(key, entry)
+    if (entries.size > (player ? 4 : 10)) entries.delete(entries.keys().next().value!)
     try {
       const result = await this.post(path, body, false, !!options.timed, options.cursor, options.deadline)
       this.check()
-      if (this.entries.get(key) === entry) {
+      if (entries.get(key) === entry) {
         entry.data = result.data
         entry.completed = Date.now()
-        entry.until = entry.completed + (path === 'player' ? playerTTL(result.data) : directory ? 300_000 : home ? 120_000 : 45_000)
+        entry.until = entry.completed + (player ? playerTTL(result.data) : directory ? 300_000 : home ? 120_000 : 45_000)
         if (!options.timed) this.updateVisitor(result.data)
       }
       return result.data
     } catch (e) {
-      if (this.entries.get(key) === entry) this.entries.delete(key)
+      if (entries.get(key) === entry) entries.delete(key)
       throw e
     }
   }

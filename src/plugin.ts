@@ -6,12 +6,14 @@ import { comments } from './comments'
 import { discovery } from './discovery'
 import { library, mutations } from './library'
 import { lyrics } from './lyrics'
+import { officialPlayer } from './official'
 import { playback } from './playback'
 import { search } from './search'
 
 function music(api: Client): Capabilities {
+  const official = officialPlayer(api)
   return {
-    ...search(api), ...discovery(api), ...playback(api),
+    ...search(api, official), ...discovery(api), ...playback(api, official),
     'catalog@1': catalog(api), 'library@1': library(api), 'mutations@1': mutations(api),
     'lyrics@1': lyrics(api), 'coda.comments@1': comments(api)
   }

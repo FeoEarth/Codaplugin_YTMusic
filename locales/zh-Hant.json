@@ -53,10 +53,10 @@
   "player-denied": "YouTube 未授權播放此內容。",
   "player-audio": "目前內容不提供可用的純音訊播放。",
   "player-live": "直播內容需要官方播放器。",
-  "player-ads": "此曲需要官方播放器播放廣告。請用 YouTube Music 或在 Coda 切換音源。",
+  "player-ads": "此曲需要官方播放器處理廣告。也可在 Coda 切換音源。",
   "player-drm": "受保護的音訊需要官方播放器處理授權。",
-  "player-cipher": "此曲需要官方播放器處理簽名。請用 YouTube Music 或在 Coda 切換音源。",
-  "player-ads-cipher": "此曲需要官方播放器處理廣告和簽名。請用 YouTube Music 或在 Coda 切換音源。",
+  "player-cipher": "此曲需要官方播放器處理簽名。也可在 Coda 切換音源。",
+  "player-ads-cipher": "此曲需要官方播放器處理廣告和簽名。也可在 Coda 切換音源。",
   "player-manifest": "此串流協定需要官方播放器。",
   "player-codec": "目前平台沒有相容的音訊格式。",
   "player-address": "音訊網址未通過安全檢查。",
@@ -71,5 +71,6 @@
   "channel-music-permission": "宿主已封鎖對 music.youtube.com 的頻道查詢，請檢查外掛版本和網路權限。",
   "channel-music-permission-android": "頻道查詢遭攔截。點「前往權限管理」→「進階網路設定」，單獨開啟 music.youtube.com，點頂部「儲存變更」後重新登入。",
   "channel-music-permission-hint": "music.youtube.com 未授權。權限管理 → 進階網路設定 → 單獨開啟並儲存",
-  "player-unconfirmed": "平台未確認純音訊播放許可。請用 YouTube Music 或在 Coda 切換音源。"
+  "player-unconfirmed": "無法確認獨立音訊交付條件，可在 Coda 切換音源。",
+  "player-open": "搜尋指令開啟官方播放器"
 }
