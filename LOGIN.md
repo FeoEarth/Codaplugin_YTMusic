@@ -1,35 +1,46 @@
 # YouTube Music 登录
 
-在 Coda 中选择 **YouTube Music → 网页登录**，直接在官方页面使用本人账号。无需准备文件、配置 Google Cloud 或运行外部程序。游客可以跳过登录。
+在 Coda 中选择 **YouTube Music → 网页登录**，直接在官方页面登录本人账号。无需文件、Google Cloud 配置或外部程序。游客可以跳过登录。
 
 | 设备 | 操作 |
 | --- | --- |
-| iPhone、iPad、Mac | 在 Google 页面登录。回到 YouTube Music 后点窗口上方的「完成」。 |
+| iPhone、iPad、Mac | 在 Google 页面登录。等 YouTube Music 加载并显示自己的账号，再点窗口上方的「完成」。 |
 | Android | 在 YouTube Music 页面点「登录」，完成 Google 验证后等待窗口自动关闭。 |
 
-插件自动检查账号和私有歌单库。成功后请先核对昵称或频道。切换已保存账号请使用 Coda 的账号管理。升级后不必主动退出有效会话。
+如果 1.2.0 曾在 HTTP 200 后提示「账号资料未确认」，请升级到 **1.2.1** 后重新打开网页登录。旧版没有保存的会话字段需要从新的网页登录取得。有效的旧账号可以继续使用。登录完成后先核对账号，再进行收藏或歌单编辑。
 
-## 遇到问题
+## 如何判断失败在哪一步
 
-- **点完成后提示尚未登录**。请等页面回到 `music.youtube.com` 再点「完成」。过早结束时需要重新打开登录页。
-- **Google 拒绝嵌入式浏览器**。请遵循页面提示，或关闭窗口使用游客模式。有本人专用会话文件的用户可参考[高级备用方案](advanced/README.md)。取消或出错后不会自动打开文件选择器。
-- **账号或音乐库无法确认**。请检查页面显示的账号、网络和地区可用性。插件不会把公开首页或游客响应认作登录成功。未返回明确的会员标记时，会员状态保持未知。
-- **旧会话失效**。重新网页登录即可。不要在问题报告中提交密码、Cookie、令牌、完整网址、账号资料或原始网络记录。
+HTTP 200 只说明请求收到了成功状态的 HTTP 响应。音乐站点仍可能返回游客页面、接口错误或无法识别的账号资料。1.2.1 的提示会在可用时带上阶段、HTTP 状态和接口错误码。例如 `[menu/200/401]` 表示账号菜单收到了 HTTP 200，但响应体内的接口错误码为 401。
 
-## 隐私与会话
+| 阶段与错误 | 含义与操作 |
+| --- | --- |
+| `web` · `invalid-state` | 尚未回到正确站点，或返回地址中的账号序号有冲突。重新打开网页登录，完成全部验证后再返回。 |
+| `cookies` · `missing-cookie` | 关窗时没有收到可用的完整 YouTube 登录配对。Android 可能提前结束。重新登录若仍出现此项，请记录设备和宿主版本。 |
+| `cookies` · `session-invalid` | 返回记录重复、格式无效或浏览器存储区冲突。插件停止使用这批记录。 |
+| `context` · `invalid-state` | 页面与返回地址的账号序号不一致或格式无效。请确认登录的是预期账号。 |
+| `menu`、`channel`、`library`、`profile` · `session-invalid` | 平台明确返回游客状态。需要重新登录。 |
+| `refused` | 账号请求被接口拒绝，或音乐库返回错误提醒。检查账号权限与平台提示。 |
+| `invalid-profile` | 当前频道没有可核实的标识、选择不唯一或与旧账号不一致。请在官方页面核对频道。 |
+| `invalid-response` | 无法解析响应、缺少活动账号、缺少登录标记或无法识别私有歌单库。可记录提示中的阶段和状态码，检查插件更新。 |
 
-正式版仅申请 `net` 和 `ui.web`。Google 的登录表单由官方页面处理。插件不注入脚本、不改写浏览器身份、不读取系统浏览器目录，也不请求文件权限。只接受 HTTPS 的 YouTube Music 返回地址和同一域、同一存储区的一对有效 YouTube Cookie。Apple 宿主还可能返回其他站点的 Cookie，插件会忽略这些记录。
+诊断会区分首次菜单检查 `menu`、必要时的当前频道确认 `channel`、私有歌单库 `library`、宿主随后发起的资料复核 `profile`。支持脚本日志的宿主还能看到 `YTM auth` 后的固定阶段和原因，如 `session-guest`、`api-denied`、`bad-json`、`menu-missing`、`identity-mismatch`、`library-signal` 和 `library-structure`。Android 会过滤插件日志，首次登录失败时请留意简短的屏幕提示。[宿主协议限制报告](HOST_LIMITS.md)解释了哪些信息可能缺失。
 
-登录后，插件要求 `account/account_menu` 给出活动账号标识，再要求 `FEmusic_liked_playlists` 带有明确登录标记及可识别的歌单库结构。检查通过后才交给宿主保存。登录请求不会把 Cookie 或 Bearer 发往统计与公共歌词接口。诊断只记录固定类别和 HTTP 状态。
+**反馈只需提供设备平台、宿主和插件版本、失败阶段、错误类别与状态码。** 请勿发送 Cookie、令牌、密码、账号资料、完整网址、原始请求响应或未遮挡的截图。Google 若拒绝嵌入式网页登录，请遵循官方页面提示，或关闭窗口继续使用游客模式。已有本人专用会话文件时可参阅[高级备用方案](advanced/README.md)。正式版不会在失败或取消后打开文件选择器。
 
-1.0.0 与 1.1.0 保存的 Cookie 及账号序号继续可用。1.1.0 在 macOS 保存的有效 OAuth 会话仍可恢复、刷新和按宿主请求撤销。退出清除本地状态，切换时废弃旧客户端、缓存及迟到的结果。浏览器会话过期后需重新登录，可在 [Google 账号安全设置](https://myaccount.google.com/security)中管理设备会话。
+## 验证与隐私
 
-## 源码审计与协议边界
+1. 正式版仅申请 `net` 和 `ui.web`。Google 在官方页面处理密码。插件不注入脚本、不改写浏览器身份、不访问系统浏览器目录。只接受 HTTPS 的 YouTube Music 返回地址，以及可用于该站点的 YouTube 登录记录。忽略 Google 登录站点记录。
+2. 至少需要同域、同存储区的一对有效记录。按 `SAPISID` 与 `SID`、安全 3P 配对、安全 1P 配对的顺序选择签名依据，同时保留同一会话内允许的配套记录。Android 请求这三对和 `HSID`、`SSID`、`APISID`。Apple 回传完整列表时还可保留相同作用域的 SID 时间与安全记录。恢复会话时重新校验名称、值和总长度。
+3. 新网页登录向 `music.youtube.com` 发出一次同站点只读请求，拒绝重定向，禁用共享 Cookie 罐。只解析网页配置中的账号序号与访客上下文，不运行远程脚本。优先核对返回 URL 顶层的 `authuser` 与 `SESSION_INDEX`。均缺失时只验证默认序号 0，不尝试其他账号。缺少可选配置时仍须通过后续检查。网页显示已登录、访客标识和 HTTP 200 都不能证明账号身份。
+4. `account/account_menu` 必须返回唯一的当前账号资料。使用其频道 ID 或 `@handle`。若只返回账号名称，才通过 `account/accounts_list` 检查平台明确选中的唯一频道。拒绝信息冲突，不取第一项，不使用昵称、邮箱或访客标识充当账号 ID，不执行切换频道操作。
+5. 首次登录还必须通过 `FEmusic_liked_playlists` 检查，要求明确的登录标记和可识别的列表或空库提示。明确的游客标记优先于其他信号。宿主复核资料时，返回的身份必须与已保存账号匹配。缺少会员字段时会员状态保持未知。
+6. 只有通过检查的会话才交给宿主保存。登录凭据及访客上下文按账号隔离，不发送到统计或公开歌词接口。取消、切换账号和退出时废弃迟到结果。兼容 1.0.0 至 1.2.0 的有效会话，包括 macOS 已有授权的刷新与撤销。退出清除本地状态，需要管理远端会话时请访问 [Google 账号安全设置](https://myaccount.google.com/security)。
 
-- [Metrolist Android](https://github.com/MetrolistGroup/Metrolist/blob/e090e8a8e343a17ee0e5a4a8bd33418fe7a80230/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/LoginScreen.kt) 和 [iOS 登录页](https://github.com/MetrolistGroup/Metrolist/blob/e090e8a8e343a17ee0e5a4a8bd33418fe7a80230/shared/src/iosMain/kotlin/com/metrolist/shared/ui/mobile/IosLoginScreen.kt)在新登录时直接进入 Google 登录页，等待返回音乐站点，再检查账号并保存。部分流程提供「完成登录」按钮。Coda 插件沿用直接登录和返回后校验的交互。宿主未提供同等的页面事件及频道选择界面，插件不自行枚举或切换委托频道。
-- [原版 SDK](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/PluginSDK/GUIDE.md) 只有一个 `webLogin` 入口。[Apple 宿主](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/Sources/Coda/Features/Pages/Plugins/PluginInterface.swift)按名称检测任一 Cookie，可能在 Google 站点提前结束。URL 前缀匹配也会在目标页载入前结束。因此 Apple 端采用与 Metrolist 相同的 Google 登录起始地址，使用原生「完成」按钮，让页面先载入。
-- Android 兼容宿主只交付适用于初始站点并且在允许名单内的 Cookie。手动完成按钮不返回 Cookie。因此从音乐站点开始，明确请求三组受支持的名称，自动返回后只使用一组完整配对。如果宿主只交付单个 Cookie，登录会安全终止。
-- [YouTube.js](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/utils/HTTPClient.ts) 和 [ytmusicapi](https://github.com/sigma67/ytmusicapi/blob/28e00ddc0fffb69d65656d18af35845d656b3096/ytmusicapi/ytmusic.py) 都区分浏览器会话签名和 OAuth Bearer。当前正式版走浏览器会话，不发起嵌入式 OAuth 授权，也不借用其他应用的凭据。Google 仍可能限制网页登录。
-- `openExternal` 不能保证把系统浏览器授权结果交还插件。移动端[回环回调限制](https://developers.google.com/identity/protocols/oauth2/resources/loopback-migration)及[设备授权适用条件](https://developers.google.com/identity/protocols/oauth2/limited-input-device)仍然适用。桌面授权实验单独保留在[开发工具目录](tools/oauth-desktop/README.md)。
+## 源码对照
+
+- [Metrolist 登录页](https://github.com/MetrolistGroup/Metrolist/blob/e090e8a8e343a17ee0e5a4a8bd33418fe7a80230/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/LoginScreen.kt)等待返回音乐站点，结合站点会话和页面配置确认账号。其依赖 [InnerTubeX](https://github.com/MetrolistGroup/innertubex/blob/96a4731632ef132eee52c8bdfd028c2dd62e194a/src/commonMain/kotlin/com/metrolist/innertubex/InnerTube.kt) 优先使用 `SAPISID` 生成签名，保留 Cookie 和账号序号。[频道响应模型](https://github.com/MetrolistGroup/innertubex/blob/96a4731632ef132eee52c8bdfd028c2dd62e194a/src/commonMain/kotlin/com/metrolist/innertubex/models/response/AccountsListResponse.kt)明确区分已选与其他频道。Coda 插件不接管品牌频道委托或替用户切换账号。
+- ytmusicapi 的[浏览器认证](https://github.com/sigma67/ytmusicapi/blob/28e00ddc0fffb69d65656d18af35845d656b3096/ytmusicapi/auth/browser.py)使用 Cookie 和 `X-Goog-AuthUser`。[辅助函数](https://github.com/sigma67/ytmusicapi/blob/28e00ddc0fffb69d65656d18af35845d656b3096/ytmusicapi/helpers.py)读取访客配置并用安全 3P Cookie 生成签名。[账号解析](https://github.com/sigma67/ytmusicapi/blob/28e00ddc0fffb69d65656d18af35845d656b3096/ytmusicapi/mixins/library.py)允许频道句柄缺失。插件只保留限定的会话字段，并单独核实可用于 Coda 的账号标识。
+- [YouTube.js](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/utils/HTTPClient.ts)区分浏览器会话签名和 OAuth Bearer。正式包只提供直接网页登录，不借用第三方应用凭据。桌面 OAuth 实验仍在[开发工具目录](tools/oauth-desktop/README.md)。[移动端回环限制](https://developers.google.com/identity/protocols/oauth2/resources/loopback-migration)与[设备授权适用条件](https://developers.google.com/identity/protocols/oauth2/limited-input-device)仍然适用。
 
 [本版离线验证与真机验收范围](VERIFICATION.md)

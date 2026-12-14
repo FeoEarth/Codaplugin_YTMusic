@@ -26,25 +26,26 @@ function syncBridge(name, args) {
     case 'hex.encode': return args[0] === 'test-nonce' ? 'b'.repeat(64) : 'mock'
     case 'random': return 'test-nonce'
     case 'base64.encode': return args[0] === 'challenge' ? 'x'.repeat(43) : typeof args[0] === 'string' ? args[0] : 'test-nonce'
-    case 'text.decode': return android ? JSON.stringify(response) : args[0]
+    case 'text.decode': return android ? encoded() : args[0]
     case 'log': case 'ui.toast': return
     default: throw new Error('Unhandled sync ' + name)
   }
 }
 let response
+const encoded = () => typeof response === 'string' ? response : JSON.stringify(response)
 function asyncBridge(name, key, args) {
   let result
   if (importing && name === 'files.pick') result = 'test-handle'
   else if (importing && name === 'files.read') {
     response = fixture.cookies.slice(1)
-    result = android ? 'e30=' : JSON.stringify(response)
+    result = android ? 'e30=' : encoded()
   } else if (!importing && name === 'ui.webSession') result = fixture.web(setup.device.platform, args[0])
   else if (name === 'net.fetch') {
     const init = args[0]
     const body = init.url.startsWith('https://oauth2.googleapis.com/') ?
       Object.fromEntries(args[1].split('&').map(p => p.split('=').map(decodeURIComponent))) : JSON.parse(args[1] || '{}')
     response = fixture.network(init.url, init, body)
-    result = { status: 200, headers: {}, body: android ? 'e30=' : JSON.stringify(response) }
+    result = { status: 200, headers: {}, body: android ? 'e30=' : encoded() }
   } else throw new Error('Unhandled async ' + name)
   Promise.resolve().then(() => turn('reply', [key, true, result]))
 }

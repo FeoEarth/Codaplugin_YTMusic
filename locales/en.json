@@ -27,5 +27,20 @@
   "library-denied": "YouTube Music library access could not be confirmed. Sign-in stopped.",
   "return-to-music": "Tap Done after returning to Music",
   "finish-login": "Done",
-  "login-incomplete": "Finish signing in and return to YouTube Music before tapping Done."
+  "login-incomplete": "Finish signing in and return to YouTube Music before tapping Done.",
+  "missing-cookie": "The login window closed before it returned a complete YouTube session. Sign in again.",
+  "cookie-conflict": "The returned session is invalid or contains conflicting cookies. Sign in again.",
+  "account-index": "The account selection is invalid or inconsistent. Check the active account and sign in again.",
+  "session-guest": "YouTube Music returned a signed-out session. Sign in again.",
+  "api-denied": "YouTube Music rejected the account request. Check account access.",
+  "bad-json": "YouTube Music did not return readable JSON. Check the network and try again.",
+  "bad-response": "The account response format was unexpected. Check for a plugin update.",
+  "menu-missing": "The account menu did not contain an active profile.",
+  "identity-missing": "YouTube Music did not identify the active channel. Check your channel.",
+  "identity-conflict": "The active channel information is inconsistent.",
+  "library-signal": "The private library did not confirm sign-in.",
+  "library-structure": "Signed in, but the private library response was unrecognized.",
+  "identity-mismatch": "The active channel does not match the saved account.",
+  "page-lost": "The sign-in page was interrupted. Open it again.",
+  "webview-unavailable": "An isolated login window is unavailable. Check the system WebView."
 }

@@ -48,9 +48,10 @@
     { name: '__Secure-3PAPISID', value: creds.api, domain: '.youtube.com' },
     { name: '__Secure-3PSID', value: creds.sid, domain: '.youtube.com' }
   ]
-  let reports = 0, edits = 0, revoked = 0
+  let reports = 0, edits = 0, revoked = 0, direct = false
   const scope = 'https://www.googleapis.com/auth/youtube'
   function web(platform, options) {
+    direct = true
     assert(!options.userAgent && !options.cookies && !options.finish.urlPrefix, 'unexpected web login options')
     if (platform === 'android') {
       assert(options.url === 'https://music.youtube.com/' && !options.finish.button, 'initial cookie origin')
@@ -65,6 +66,11 @@
   function network(url, options, body) {
     assert(options.cookies === false && options.redirect === 'error', 'unsafe request')
     const path = url.split('?')[0].split('/youtubei/v1/')[1]
+    if (url === 'https://music.youtube.com/') {
+      assert(options.method === 'GET' && options.headers.Cookie.endsWith('=test-sid') &&
+        !options.headers.Authorization, 'context must only use scoped cookies')
+      return '<script>ytcfg.set({"SESSION_INDEX":"2","VISITOR_DATA":"test-visitor"});</script>'
+    }
     if (url.startsWith('https://s.youtube.com/api/stats/playback?')) {
       assert(!options.headers.Cookie && !options.headers.Authorization, 'tracking credentials')
       reports++
@@ -86,6 +92,9 @@
     } else if (url.startsWith('https://music.youtube.com/')) {
       assert(options.headers.Cookie.endsWith('=test-sid') && options.headers.Authorization.startsWith('SAPISIDHASH '), 'missing session')
     } else assert(!options.headers.Cookie && !options.headers.Authorization, 'guest credentials')
+    if (path === 'account/account_menu' && direct && options.headers.Cookie && options.headers['X-Goog-AuthUser'] === '2') {
+      assert(options.headers['X-Goog-Visitor-Id'] === 'test-visitor' && body.context.client.visitorData === 'test-visitor', 'visitor mismatch')
+    }
     if (path === 'account/account_menu') return { activeAccountHeaderRenderer: {
       channelHandle: txt(creds.userid), accountName: txt('One')
     }, responseContext: { mainAppWebResponseContext: { isPremium: true } } }
@@ -148,8 +157,11 @@
     assert(await auth('refreshSession', creds) == null, 'cookie refresh')
     await auth('revoke', creds)
     assert(login.credentials.kind === 'cookie', 'cookie login')
+    if (direct) {
+      assert(login.credentials.visitor === 'test-visitor' && login.credentials.authUser === '2', 'session context')
+    }
     await auth('restoreSession', login.credentials)
-    assert((await auth('getProfile', creds)).nickname === 'One', 'profile')
+    assert((await auth('getProfile', login.credentials)).nickname === 'One', 'profile')
     assert((await auth('getMembership', creds)).isMember === true, 'membership')
     assert(await auth('validate', creds) === 'valid', 'validate')
     for (const kind of ['Songs', 'Albums', 'Artists', 'Playlists']) {

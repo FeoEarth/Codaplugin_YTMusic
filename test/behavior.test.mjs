@@ -56,7 +56,7 @@ test('foreign cookies and header injection are rejected, abandoned logins cannot
   await new Promise(resolve => setImmediate(resolve))
   complete({ url: 'https://music.youtube.com/', cookies: ['__Secure-3PAPISID', '__Secure-3PSID'].map(name =>
     ({ name, value: 'sensitive', domain: 'youtube.com.example.org' })) })
-  await assert.rejects(wrong, code('auth-required'))
+  await assert.rejects(wrong, code('missing-cookie'))
   await login(app)
   await assert.rejects(login(app, { ...a, api: 'bad; more=bad' }), code('auth-required'))
   await assert.rejects(add(app), code('auth-required'))

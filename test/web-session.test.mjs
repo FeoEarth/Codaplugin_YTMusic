@@ -1,0 +1,297 @@
+import { test } from 'node:test'
+import { createHash } from 'node:crypto'
+import assert from 'node:assert/strict'
+import { host, reply } from './host.mjs'
+
+const origin = 'https://music.youtube.com'
+const menu = 'account/account_menu', list = 'account/accounts_list'
+const signed = { mainAppWebResponseContext: { loggedOut: false } }
+const guest = { responseContext: { mainAppWebResponseContext: { loggedOut: true } } }
+const library = { responseContext: signed, contents: { gridRenderer: { items: [] } } }
+const header = { channelHandle: { runs: [{ text: '@private-user' }] }, accountName: { simpleText: 'Private-name' } }
+const popup = (active = header) => ({
+  responseContext: signed,
+  actions: [{ openPopupAction: { popup: { popupContent: { multiPageMenuRenderer: {
+    header: { activeAccountHeaderRenderer: active }
+  } } } } }]
+})
+const make = (name, value = 'secret-' + name) => ({ name, value, domain: 'youtube.com', path: '/' })
+const pair = [make('__Secure-3PAPISID'), make('__Secure-3PSID')]
+const full = [...pair, ...['SAPISID', 'SID', 'APISID', 'SSID', 'HSID', '__Secure-1PSID', '__Secure-1PAPISID'].map(name => make(name))]
+const config = (index = 2) => '<script>ytcfg.set(' + JSON.stringify({
+  SESSION_INDEX: index, VISITOR_DATA: 'private-visitor', LOGGED_IN: true, unrelated: 'secret-config'
+}) + ');</script>'
+function setup(routes = {}, { platform = 'android', cookies = full, url = origin, lang = 'en' } = {}) {
+  const app = host(call => {
+    const page = routes[call.path]
+    if (typeof page === 'function') return page(call)
+    return reply(page ?? (call.path === '/' ? config() : call.path === menu ? popup() : library))
+  }, { platform, lang, openWebSession: () => ({ url, cookies }) })
+  return Object.assign(app, { auth: app.caps['auth@1'] })
+}
+function privateLogs(app, error) {
+  const messages = JSON.stringify([app.logs, error?.message, error?.details])
+  assert.doesNotMatch(messages, /private-|secret-|SAPISID|youtube\.com|https?:|@|authorization|__secure-|authuser=/i)
+}
+async function failed(app, code, stage, reason, status, apiStatus) {
+  await assert.rejects(app.auth.webLogin(), e => {
+    assert.equal(e.code, code)
+    assert.deepEqual({ ...e.details }, { stage, reason, ...(status && { status }), ...(apiStatus && { apiStatus }) })
+    assert.ok(app.logs.some(row => row[0] === 'YTM auth' && row[1] === stage && row[2] === reason))
+    assert.ok(e.message.startsWith('[' + [stage, status, apiStatus].filter(Boolean).join('/') + '] '))
+    assert.ok(!e.message.endsWith(' ' + reason))
+    privateLogs(app, e)
+    return true
+  })
+}
+
+test('HTTP 200 guest regression needs scoped companions, a matching signature, visitor and selected account across host rechecks', async () => {
+  const app = setup({
+    [menu]: call => {
+      const h = call.headers
+      const required = full.every(row => h.Cookie.split('; ').includes(row.name + '=' + row.value))
+      const time = h.Authorization.split(' ')[1].split('_')[0]
+      const hash = createHash('sha1').update(time + ' secret-SAPISID ' + origin).digest('hex')
+      const correct = required && h.Authorization === 'SAPISIDHASH ' + time + '_' + hash &&
+        h['X-Goog-AuthUser'] === '2' && h['X-Goog-Visitor-Id'] === 'private-visitor' &&
+        call.json.context.client.visitorData === 'private-visitor'
+      return reply(correct ? popup() : guest)
+    }
+  }, { cookies: [
+    ...full, { ...make('SAPISID', 'excluded'), domain: '.google.com' },
+    make('VISITOR_INFO1_LIVE', 'excluded'), { ...make('SIDCC', 'excluded'), domain: 'music.youtube.com' },
+    { ...make('__Secure-3PSIDTS', 'excluded'), expires: 1 }
+  ] })
+  const { credentials } = await app.auth.webLogin()
+  assert.equal(credentials.userid, '@private-user')
+  assert.equal(credentials.authUser, '2')
+  assert.ok(Object.values(credentials).every(v => typeof v === 'string'))
+  assert.doesNotMatch(JSON.stringify(credentials), /excluded|secret-config/)
+  assert.equal((await app.auth.getProfile(credentials)).userId, credentials.userid)
+  await app.auth.restoreSession(credentials)
+  assert.equal(await app.auth.validate(credentials), 'valid')
+  await app.caps['library@1'].getUserPlaylists()
+  const [get, ...posts] = app.calls
+  assert.equal(get.method, 'GET')
+  assert.equal(get.url, origin + '/')
+  assert.deepEqual(Object.keys(get.headers), ['Cookie'])
+  assert.doesNotMatch(get.headers.Cookie, /excluded/)
+  for (const call of app.calls) {
+    assert.equal(call.redirect, 'error')
+    assert.equal(call.cookies, false)
+    assert.equal(call.headers.Cookie, get.headers.Cookie)
+    assert.equal(new URL(call.url).origin, origin)
+  }
+  for (const { headers } of posts) {
+    assert.equal(headers.Origin, origin)
+    assert.equal(headers['X-Origin'], origin)
+    assert.equal(headers['X-Goog-AuthUser'], '2')
+    assert.equal(headers['X-Goog-Visitor-Id'], 'private-visitor')
+  }
+  await app.auth.restoreSession({ api: 'legacy', sid: 'old', userid: '@other' })
+  await app.caps['library@1'].getUserPlaylists()
+  const other = app.calls.at(-1).headers
+  assert.equal(other['X-Goog-Visitor-Id'], undefined)
+  assert.equal(other['X-Goog-AuthUser'], '0')
+  assert.doesNotMatch(JSON.stringify(other), /secret-|private-/)
+  privateLogs(app)
+})
+
+test('Android early completion rejects partial or conflicted cookies before sending a request', async () => {
+  for (const cookies of [[], [make('HSID')], pair.slice(0, 1), [pair[0], make('SID')], pair.map(c => ({ ...c, partitioned: true }))]) {
+    const app = setup({}, { cookies, lang: 'zh-Hans' })
+    await failed(app, 'missing-cookie', 'cookies', 'missing-cookie')
+    assert.equal(app.calls.length, 0)
+    assert.ok(app.logs.some(row => row[0].startsWith('[cookies]')))
+  }
+  for (const extra of [pair[0], { ...make('SSID'), storeId: 'different' }, make('HSID', 'secret-\r\nx: 1')]) {
+    const app = setup({}, { cookies: [...pair, extra] })
+    await failed(app, 'session-invalid', 'cookies', 'cookie-conflict')
+    assert.equal(app.calls.length, 0)
+  }
+})
+
+test('the final Music URL and literal page context must agree, never sweep other account indexes', async () => {
+  const url = origin + '/?continue=https%3A%2F%2Fprivate-example%2F%3Fauthuser%3D1&authuser=%33#authuser=4'
+  const app = setup({ '/': config('3') }, { platform: 'ios', url })
+  assert.equal((await app.auth.webLogin()).credentials.authUser, '3')
+  assert.equal(app.calls[0].url, origin + '/?authuser=3')
+  privateLogs(app)
+  for (const text of [config(2), config(3) + config(0), config('secret-1'), config([]), config(10)]) {
+    const bad = setup({ '/': text }, { platform: 'ios', url })
+    await failed(bad, 'invalid-state', 'context', 'account-index', 200)
+    assert.equal(bad.calls.length, 1)
+  }
+  for (const suffix of ['?authuser=2&authuser=3', '?authuser=private-mail', '?authuser=', '?authuser=%0A']) {
+    const bad = setup({}, { url: origin + suffix })
+    await failed(bad, 'invalid-state', 'web', 'account-index')
+    assert.equal(bad.calls.length, 0)
+  }
+})
+
+test('unavailable context or unrelated page data never substitutes for the private account checks', async () => {
+  for (const page of [() => { throw Error('secret-network') }, () => reply('', 503),
+    '<div>ytcfg.set({"SESSION_INDEX":5});</div><script>ytcfg.set({"nested":{"SESSION_INDEX":4},"VISITOR_DATA":"secret-\\n"});</script>',
+    '<script>ytcfg.set({"SESSION_INDEX":4,"LOGGED_IN":false});</script>']) {
+    const app = setup({ '/': page })
+    const { credentials } = await app.auth.webLogin()
+    assert.equal(credentials.authUser, '0')
+    assert.equal(credentials.visitor, undefined)
+    assert.deepEqual(app.calls.map(c => c.path), ['/', menu, 'browse'])
+    privateLogs(app)
+  }
+  const denied = setup({ '/': () => reply('secret-body', 429) })
+  await failed(denied, 'rate-limited', 'context', 'rate-limited', 429)
+  assert.equal(denied.calls.length, 1)
+})
+
+test('HTTP 200 anonymous, API errors, invalid JSON, absent account and library responses have distinct safe diagnostics', async () => {
+  for (const [data, code, reason, status = 200, apiStatus] of [
+    [guest, 'session-invalid', 'session-guest'],
+    [{ ...popup(), responseContext: { ...signed, serviceTrackingParams: [
+      { service: 'GFEEDBACK', params: [{ key: 'logged_in', value: '0' }] }
+    ] } }, 'session-invalid', 'session-guest'],
+    [{ error: { code: 401, message: 'secret-server' } }, 'refused', 'api-denied', 200, 401],
+    [{ error: { status: 'PERMISSION_DENIED', message: 'secret-server' } }, 'refused', 'api-denied', 200, 'PERMISSION_DENIED'],
+    [{}, 'refused', 'api-denied', 401], [{}, 'refused', 'api-denied', 403],
+    [[], 'invalid-response', 'bad-response'],
+    [{ actions: [], unrelated: popup() }, 'invalid-response', 'menu-missing'],
+    [popup({}), 'invalid-profile', 'identity-missing'],
+    [{ ...popup(), activeAccountHeaderRenderer: header }, 'invalid-profile', 'identity-conflict']
+  ]) {
+    const app = setup({ [menu]: () => reply(data, status) })
+    await failed(app, code, 'menu', reason, status, apiStatus)
+    assert.equal(app.calls.length, 2)
+  }
+  const invalid = setup({ [menu]: () => ({ ...reply({}), json: () => { throw Error('secret-page') } }) })
+  await failed(invalid, 'invalid-response', 'menu', 'bad-json', 200)
+  for (const [data, code, reason] of [
+    [guest, 'session-invalid', 'session-guest'],
+    [{ contents: library.contents }, 'invalid-response', 'library-signal'],
+    [{ ...library, contents: { gridRenderer: {} } }, 'invalid-response', 'library-structure'],
+    [{ error: { code: 403 } }, 'refused', 'api-denied']
+  ]) {
+    const app = setup({ browse: data })
+    await failed(app, code, 'library', reason, 200, data.error?.code)
+    assert.equal(app.calls.at(-1).json.browseId, 'FEmusic_liked_playlists')
+  }
+})
+
+test('a missing channel handle is resolved only by the uniquely selected account in a known switcher', async () => {
+  const account = popup({ accountName: header.accountName, email: 'private-mail' })
+  const selected = { ...header, isSelected: true }
+  const other = { channelHandle: '@private-other', isSelected: false }
+  const page = items => ({ actions: [{ updateChannelSwitcherPageAction: { page: { channelSwitcherPageRenderer: {
+    contents: items.map(accountItemRenderer => ({ accountItemRenderer }))
+  } } } }] })
+  const nested = { actions: [{ getMultiPageMenuAction: { menu: { multiPageMenuRenderer: { sections: [
+    { accountSectionListRenderer: { contents: [
+      { accountItemSectionRenderer: { contents: [{ accountItem: other }, { accountItem: selected }] } }
+    ] } }
+  ] } } } }] }
+  for (const data of [page([other, selected]), nested]) {
+    const app = setup({ [menu]: account, [list]: data })
+    const { credentials } = await app.auth.webLogin()
+    assert.equal(credentials.userid, '@private-user')
+    assert.equal(app.calls[2].json.requestType, 'ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER')
+    assert.deepEqual(app.calls.map(c => c.path), ['/', menu, list, 'browse'])
+    assert.equal((await app.auth.getProfile(credentials)).userId, credentials.userid)
+    assert.equal(await app.auth.validate({ ...credentials, userid: '@private-other' }), 'invalid')
+    privateLogs(app)
+  }
+  for (const [data, code, reason] of [
+    [page([other]), 'invalid-profile', 'identity-missing'],
+    [page([{ ...selected, accountName: 'private-different' }]), 'invalid-profile', 'identity-conflict'],
+    [page([selected, { ...other, isSelected: true }]), 'invalid-profile', 'identity-conflict'],
+    [page([{ isSelected: true, email: 'private-mail', accountName: header.accountName }]), 'invalid-profile', 'identity-missing'],
+    [{ ...page([selected]), ...guest }, 'session-invalid', 'session-guest']
+  ]) {
+    const app = setup({ [menu]: account, [list]: data })
+    await failed(app, code, 'channel', reason, 200)
+    assert.equal(app.calls.length, 3)
+  }
+})
+
+test('channel IDs must come from the active header and saved accounts must match', async () => {
+  const channelId = 'UC' + 'a'.repeat(22)
+  const direct = { responseContext: signed, actions: [{ openPopupAction: { popup: { multiPageMenuRenderer: {
+    header: { activeAccountHeaderRenderer: { ...header, channelId } }
+  } } } }] }
+  const app = setup({ [menu]: direct })
+  const { credentials } = await app.auth.webLogin()
+  assert.equal(credentials.userid, channelId)
+  assert.equal(await app.auth.validate({ ...credentials, userid: '@private-user' }), 'valid')
+  assert.equal(await app.auth.validate({ ...credentials, userid: '@private-another' }), 'invalid')
+  const malformed = setup({ [menu]: { actions: [] } })
+  assert.equal(await malformed.auth.validate(credentials), 'unknown')
+  privateLogs(app)
+})
+
+test('restore rejects injected companions and never trusts arbitrary header strings', async () => {
+  const app = setup()
+  for (const companions of ['not JSON', '[]', 'null', '{"__proto__":"secret-name"}', '{"SID":"new"}',
+    '{"HSID":"secret-; bad=1"}', '{"Cookie":"secret-inject"}', '{"HSID":false}', ' '.repeat(17000)]) {
+    await assert.rejects(app.auth.restoreSession({ api: 'test', sid: 'example', pair: 'SAPISID', userid: '@one', companions }),
+      e => e.code === 'auth-required')
+  }
+  assert.equal(app.calls.length, 0)
+  privateLogs(app)
+})
+
+test('cancel while loading Music context prevents all subsequent account traffic', async () => {
+  let resolve
+  const app = setup({ '/': () => new Promise(r => { resolve = r }) })
+  const pending = app.auth.webLogin()
+  await new Promise(r => setImmediate(r))
+  await app.auth.cancelLogin()
+  resolve(reply(config()))
+  await assert.rejects(pending, e => e.code === 'cancelled')
+  assert.equal(app.calls.length, 1)
+  privateLogs(app)
+})
+
+test('a host profile lookup keeps the precise failure category and cannot silently switch users or invalidate on a parse error', async () => {
+  for (const [data, code, validation] of [
+    [guest, 'session-invalid', 'invalid'],
+    [{ error: { status: 'UNAUTHENTICATED' } }, 'refused', 'invalid'],
+    [{ error: { code: 403 } }, 'refused', 'unknown'],
+    [popup({ channelHandle: '@private-different' }), 'invalid-profile', 'invalid'],
+    [{ actions: [] }, 'invalid-response', 'unknown'],
+    [{ ...popup(), activeAccountHeaderRenderer: header }, 'invalid-profile', 'unknown']
+  ]) {
+    const app = setup({ [menu]: data })
+    const credentials = { userid: '@private-user', api: 'secret-api', sid: 'secret-sid' }
+    await assert.rejects(app.auth.getProfile(credentials), e => e.code === code && e.details.stage === 'profile')
+    assert.equal(await app.auth.validate(credentials), validation)
+    assert.ok(app.logs.every(row => !row[0].startsWith('[')))
+    privateLogs(app)
+  }
+})
+
+test('the last verified visitor context survives the host profile call and is kept out of public lyric requests', async () => {
+  const app = setup({
+    [menu]: { ...popup(), responseContext: { ...signed, visitorData: 'private-from-menu' } },
+    next: { contents: { tabRenderer: { endpoint: { browseEndpoint: { browseId: 'LYRICS',
+      browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_TRACK_LYRICS' } }
+    } } } } },
+    browse: call => reply(call.json.browseId === 'LYRICS'
+      ? { contents: { musicDescriptionShelfRenderer: { description: { simpleText: 'one' } } } }
+      : { ...library, responseContext: { ...signed, visitorData: 'private-from-library' } })
+  })
+  const { credentials } = await app.auth.webLogin()
+  assert.equal(app.calls[2].headers['X-Goog-Visitor-Id'], 'private-from-menu')
+  assert.equal(credentials.visitor, 'private-from-library')
+  await app.auth.getProfile(credentials)
+  assert.equal(app.calls.at(-1).headers['X-Goog-Visitor-Id'], 'private-from-library')
+  await app.auth.restoreSession(credentials)
+  await app.caps['lyrics@1'].getLyrics({ id: 'abcdefghijk', title: 'Fixture' })
+  const timed = app.calls.at(-1)
+  assert.equal(timed.json.context.client.clientName, 'ANDROID_MUSIC')
+  assert.equal(timed.headers.Cookie, undefined)
+  assert.equal(timed.headers.Authorization, undefined)
+  assert.doesNotMatch(JSON.stringify(timed), /private-|secret-|Visitor-Id|visitorData/)
+  await app.auth.logout()
+  await assert.rejects(app.caps['library@1'].getUserPlaylists(), e => e.code === 'auth-required')
+  assert.equal(app.calls.length, 7)
+  privateLogs(app)
+})

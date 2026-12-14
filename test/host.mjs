@@ -16,7 +16,7 @@ export function bundle(variant = 'web') {
 }
 export const { archive, file, manifest } = bundle()
 export const reply = (body, status = 200, headers = {}) => ({
-  json: async () => body, status, ok: status >= 200 && status < 300,
+  json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body), status, ok: status >= 200 && status < 300,
   headers: { get(name) { return headers[name] ?? null } }
 })
 
@@ -33,7 +33,7 @@ export function host(handler, { lang = 'en', platform = 'ios', openWebSession, o
         if (definition) throw new Error('Duplicate registration')
         definition = def
       },
-      error(code, message) { return Object.assign(new Error(message || code), { code }) }
+      error(code, message, details) { return Object.assign(new Error(message || code), { code, details }) }
     },
     net: { async fetch(url, init) {
       const call = { url, ...init, path: new URL(url).pathname.replace('/youtubei/v1/', '') }

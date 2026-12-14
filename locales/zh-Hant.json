@@ -27,5 +27,20 @@
   "library-denied": "無法確認 YouTube Music 音樂庫存取權限，已停止登入。",
   "return-to-music": "回到音樂頁後點「完成」",
   "finish-login": "完成",
-  "login-incomplete": "請先完成登入，回到 YouTube Music 後再點「完成」。"
+  "login-incomplete": "請先完成登入，回到 YouTube Music 後再點「完成」。",
+  "missing-cookie": "視窗關閉時未收到完整的 YouTube 工作階段，請重新登入。",
+  "cookie-conflict": "網頁傳回的工作階段無效或發生衝突，請重新登入。",
+  "account-index": "帳號序號無效或不一致，請確認目前帳號後重新登入。",
+  "session-guest": "YouTube Music 將這個工作階段識別為訪客，請重新登入。",
+  "api-denied": "YouTube Music 拒絕了帳號要求，請檢查帳號權限。",
+  "bad-json": "帳號驗證回應無法解析為 JSON，請檢查網路後重試。",
+  "bad-response": "帳號驗證回應格式異常，請檢查外掛程式更新。",
+  "menu-missing": "帳號選單未傳回目前帳號資料。",
+  "identity-missing": "缺少可確認的目前頻道識別碼，請檢查 YouTube 頻道。",
+  "identity-conflict": "目前頻道資訊有衝突，無法確認身分。",
+  "library-signal": "私人播放清單庫未確認登入狀態。",
+  "library-structure": "已收到登入標記，但無法辨識私人播放清單庫結構。",
+  "identity-mismatch": "目前頻道與已儲存的帳號不符，請重新登入。",
+  "page-lost": "登入網頁已中斷，請重新開啟。",
+  "webview-unavailable": "無法開啟隔離登入視窗，請檢查系統 WebView。"
 }

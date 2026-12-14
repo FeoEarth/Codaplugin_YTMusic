@@ -22,7 +22,7 @@ const saved = (lifetime = 3600) => ({
 const loggedIn = { serviceTrackingParams: [{ service: 'GFEEDBACK', params: [{ key: 'logged_in', value: '1' }] }] }
 const menu = { activeAccountHeaderRenderer: { channelHandle: '@one', accountName: 'One' } }
 const library = { responseContext: loggedIn, contents: { gridRenderer: { items: [] } } }
-const normal = call => reply(call.path === '/token' ? grant : call.path === 'account/account_menu' ? menu : library)
+const normal = call => reply(call.path === '/' ? '<script>ytcfg.set({"SESSION_INDEX":"0"});</script>' : call.path === '/token' ? grant : call.path === 'account/account_menu' ? menu : library)
 const cookies = (a = '__Secure-3PAPISID', b = '__Secure-3PSID') =>
   [a, b].map((name, i) => ({ name, domain: '.youtube.com', path: '/', value: 'sensitive-' + i }))
 const noIO = () => { throw new Error('unexpected I/O') }
@@ -86,11 +86,11 @@ test('picker cancellation and native errors are sanitized without automatic WebV
 
 test('a Cookie, a public page or an anonymous private shelf cannot establish login', async () => {
   for (const [data, expected] of [
-    [{ ...library, responseContext: undefined }, 'library-denied'],
-    [{ ...library, responseContext: { mainAppWebResponseContext: { loggedOut: true } } }, 'auth-required'],
+    [{ ...library, responseContext: undefined }, 'invalid-response'],
+    [{ ...library, responseContext: { mainAppWebResponseContext: { loggedOut: true } } }, 'session-invalid'],
     [{ ...library, responseContext: { serviceTrackingParams: [...loggedIn.serviceTrackingParams,
-      { service: 'GFEEDBACK', params: [{ key: 'logged_in', value: '0' }] }] } }, 'auth-required'],
-    [{ responseContext: loggedIn }, 'library-denied']
+      { service: 'GFEEDBACK', params: [{ key: 'logged_in', value: '0' }] }] } }, 'session-invalid'],
+    [{ responseContext: loggedIn }, 'invalid-response']
   ]) {
     const app = web(c => c.path === 'browse' ? reply(data) : normal(c))
     await assert.rejects(auth(app).webLogin(), code(expected))
@@ -99,7 +99,7 @@ test('a Cookie, a public page or an anonymous private shelf cannot establish log
   }
   const anonymous = web(c => c.path === 'account/account_menu' ? reply({ contents: {} }) : normal(c))
   await assert.rejects(auth(anonymous).webLogin(), code('invalid-response'))
-  assert.equal(anonymous.calls.length, 1)
+  assert.equal(anonymous.calls.length, 2)
 })
 
 test('isolated macOS experiment launches the official consent page with fresh S256 PKCE and binds the loopback code', async () => {
@@ -309,7 +309,7 @@ test('one tap starts the official web session immediately on Apple and Android',
     const app = host(c => {
       events.push(c.path)
       assert.equal(c.headers.Cookie, '__Secure-3PAPISID=sensitive-0; __Secure-3PSID=sensitive-1')
-      assert.equal(c.headers['X-Goog-AuthUser'], '0')
+      assert.equal(c.headers['X-Goog-AuthUser'], c.path === '/' ? undefined : '0')
       assert.equal(c.cookies, false)
       assert.equal(c.redirect, 'error')
       return normal(c)
@@ -332,8 +332,8 @@ test('one tap starts the official web session immediately on Apple and Android',
     assert.equal(options.cookies, undefined)
     if (android) {
       assert.equal(options.url, 'https://music.youtube.com/')
-      assert.deepEqual(Array.from(options.finish.cookie), ['__Secure-3PAPISID', '__Secure-3PSID',
-        '__Secure-1PAPISID', '__Secure-1PSID', 'SAPISID', 'SID'])
+      assert.deepEqual(Array.from(options.finish.cookie), ['SAPISID', 'SID', '__Secure-3PAPISID', '__Secure-3PSID',
+        '__Secure-1PAPISID', '__Secure-1PSID', 'HSID', 'SSID', 'APISID'])
       assert.equal(options.finish.button, undefined)
     } else {
       assert.equal(options.url, 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com')
@@ -344,8 +344,9 @@ test('one tap starts the official web session immediately on Apple and Android',
     assert.equal(result.credentials.userid, '@one')
     assert.equal(result.credentials.kind, 'cookie')
     assert.doesNotMatch(JSON.stringify(result), /other-site|unused|private=/)
-    assert.deepEqual(events, ['web', 'account/account_menu', 'browse'])
-    assert.deepEqual(app.logs, [])
+    assert.deepEqual(events, ['web', '/', 'account/account_menu', 'browse'])
+    assertPrivate(app)
+    assert.ok(app.logs.some(entry => entry[1] === 'library' && entry[2] === 'confirmed'))
     app.dispose()
   }
 })
@@ -369,14 +370,14 @@ test('returning too early or on the wrong origin never consumes even a complete 
     'https://music.youtube.com.evil.example/', 'https://music.youtube.com@evil.example/',
     'https://music.youtube.com:8443/', 'https://music.youtube.com\\@evil.example/']) {
     const app = host(noIO, { openWebSession: () => ({ url, cookies: cookies() }) })
-    await assert.rejects(auth(app).webLogin(), code('login-incomplete'))
+    await assert.rejects(auth(app).webLogin(), code('invalid-state'))
     assert.equal(app.calls.length, 0)
     assertPrivate(app)
   }
   for (const rows of [[], cookies().slice(0, 1), cookies('SAPISID', '__Secure-3PSID'),
     cookies().map(c => ({ ...c, domain: '.google.com' }))]) {
     const app = host(noIO, { openWebSession: () => ({ url: 'https://music.youtube.com/', cookies: rows }) })
-    await assert.rejects(auth(app).webLogin(), code('auth-required'))
+    await assert.rejects(auth(app).webLogin(), code('missing-cookie'))
     assert.equal(app.calls.length, 0)
   }
 })
@@ -406,7 +407,7 @@ test('an abandoned web login cannot replace an account or continue its library v
   await auth(app).restoreSession({ userid: '@two', sid: 'different', api: 'another' })
   finish(reply(menu))
   await assert.rejects(pending, code('cancelled'))
-  assert.equal(app.calls.length, 1)
+  assert.equal(app.calls.length, 2)
   await app.caps['library@1'].getUserPlaylists()
   assert.ok(app.calls.at(-1).headers.Cookie.endsWith('=different'))
   assertPrivate(app)

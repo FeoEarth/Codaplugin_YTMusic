@@ -27,5 +27,20 @@
   "library-denied": "无法确认 YouTube Music 音乐库访问权限，已停止登录。",
   "return-to-music": "回到音乐页后点「完成」",
   "finish-login": "完成",
-  "login-incomplete": "请先完成登录，回到 YouTube Music 后再点「完成」。"
+  "login-incomplete": "请先完成登录，回到 YouTube Music 后再点「完成」。",
+  "missing-cookie": "窗口关闭时未收到完整的 YouTube 会话，请重新登录。",
+  "cookie-conflict": "网页交回的会话无效或存在冲突，请重新登录。",
+  "account-index": "账号序号无效或不一致，请核对当前账号后重新登录。",
+  "session-guest": "YouTube Music 将此会话识别为游客，请重新登录。",
+  "api-denied": "YouTube Music 拒绝了账号请求，请检查账号权限。",
+  "bad-json": "账号验证响应无法解析为 JSON，请检查网络后重试。",
+  "bad-response": "账号验证响应格式异常，请检查插件更新。",
+  "menu-missing": "账号菜单没有返回当前账号资料。",
+  "identity-missing": "缺少可核实的当前频道标识，请检查 YouTube 频道。",
+  "identity-conflict": "当前频道信息存在冲突，无法确认身份。",
+  "library-signal": "私有歌单库没有确认登录状态。",
+  "library-structure": "已收到登录标记，但无法识别私有歌单库结构。",
+  "identity-mismatch": "当前频道与已保存的账号不符，请重新登录。",
+  "page-lost": "登录网页已中断，请重新打开。",
+  "webview-unavailable": "无法打开隔离登录窗口，请检查系统 WebView。"
 }

@@ -1,31 +1,9 @@
-import type { Capabilities, Coda, Profile } from '../sdk/coda'
-import { Client, type Login, signedIn } from './client'
+import type { Capabilities, Coda } from '../sdk/coda'
+import { Client, type Login } from './client'
+import { identity } from './identity'
 import { OAuth } from './oauth'
-import { shelf } from './pages'
 import { type Credentials, cookieLogin, fail } from './session'
-import { cover, errorCode, first, label, str } from './tree'
-
-async function identity(api: Client, initial: boolean) {
-  const data = await api.read('account/account_menu', {})
-  const header = first(data, 'activeAccountHeaderRenderer')
-  if (!header) api.fail('invalid-response')
-  const channel = str(header?.navigationEndpoint?.browseEndpoint?.browseId) || str(header?.channelId)
-  const handle = label(header?.channelHandle)
-  // Earlier releases sometimes stored the handle even if a channel ID existed.
-  const userId = !initial && handle && api.user === handle ? handle : channel || handle
-  if (!userId || !initial && userId !== api.user) api.fail('auth-required')
-  if (initial) {
-    // A valid grant or public home page does not prove Music access.
-    const library = await api.browse('FEmusic_liked_playlists')
-    const available = shelf(library) || first(library, 'musicNotifierShelfRenderer')
-    if (signedIn(library) !== true || !available) api.fail('library-denied')
-  }
-  const profile: Profile = { userId, nickname: label(header?.accountName) || userId,
-    avatarUrl: cover(header?.accountPhoto) }
-  const premium = data.responseContext?.mainAppWebResponseContext?.isPremium ??
-    data.responseContext?.webResponseContextExtensionData?.ytConfigData?.isPremium
-  return { profile, isMember: typeof premium === 'boolean' ? premium : undefined }
-}
+import { type Raw, errorCode, str } from './tree'
 
 export type SignIn = (coda: Coda, check: () => void) => Promise<Credentials>
 
@@ -65,13 +43,19 @@ export function authentication(coda: Coda, signIn: SignIn, replace: (login?: Log
       cancel()
       const ticket = sequence
       const check = () => { if (sequence !== ticket) fail(coda, 'cancelled') }
-      const credentials = await signIn(coda, check)
-      check()
-      const login = session(credentials, true)
-      const { profile } = await account(login, true)
-      check()
-      const verified = login.kind === 'oauth' ? login.snapshot : credentials
-      return { credentials: { ...verified, userid: profile.userId }, nickname: profile.nickname }
+      try {
+        const credentials = await signIn(coda, check)
+        check()
+        const login = session(credentials, true)
+        const { profile } = await account(login, true)
+        check()
+        if (login.kind === 'cookie' && login.visitor) credentials.visitor = login.visitor
+        const verified = login.kind === 'oauth' ? login.snapshot : credentials
+        return { credentials: { ...verified, userid: profile.userId }, nickname: profile.nickname }
+      } catch (error) {
+        check()
+        throw error
+      }
     },
     async cancelLogin() { cancel() },
     async restoreSession(credentials) {
@@ -99,7 +83,13 @@ export function authentication(coda: Coda, signIn: SignIn, replace: (login?: Log
     async getMembership(credentials) { return account(session(credentials)) },
     async validate(credentials) {
       try { await account(session(credentials)); return 'valid' }
-      catch (e) { return errorCode(e) === 'auth-required' ? 'invalid' : 'unknown' }
+      catch (e) {
+        const details = (e as Raw)?.details
+        const status = details?.apiStatus ?? details?.status
+        if (errorCode(e) === 'auth-required' || details?.reason === 'session-guest' ||
+            details?.reason === 'identity-mismatch' || status === 401 || status === 'UNAUTHENTICATED') return 'invalid'
+        return 'unknown'
+      }
     }
   }
   function close() {

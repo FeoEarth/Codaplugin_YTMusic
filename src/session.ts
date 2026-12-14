@@ -1,14 +1,22 @@
 import type { Coda, Cookie } from '../sdk/coda'
+import { rejectAuth, trace } from './diagnostics'
 import { type Raw, errorCode } from './tree'
 
 export type Credentials = Record<string, string>
-export type CookieLogin = { kind: 'cookie', userid: string, cookie: string, secret: string, authUser: string }
+export type CookieLogin = {
+  kind: 'cookie', userid: string, cookie: string, secret: string, authUser: string, visitor?: string
+}
+
 const pairs = [
+  ['SAPISID', 'SID'],
   ['__Secure-3PAPISID', '__Secure-3PSID'],
-  ['__Secure-1PAPISID', '__Secure-1PSID'],
-  ['SAPISID', 'SID']
+  ['__Secure-1PAPISID', '__Secure-1PSID']
 ]
-export const webCookies = pairs.flat()
+// On Android *any* of these names can close the WebView. Never request
+// preference, visitor, consent or other cookies issued to a signed-out page.
+export const webCookies = [...pairs.flat(), 'HSID', 'SSID', 'APISID']
+const allowed = [...webCookies, 'SIDCC', '__Secure-1PSIDTS', '__Secure-3PSIDTS', '__Secure-1PSIDCC', '__Secure-3PSIDCC']
+const maxCookieBytes = 16384
 
 export function fail(coda: Coda, code: string): never {
   throw coda.sources.error(code, coda.i18n.text(code))
@@ -24,12 +32,30 @@ export function safeValue(value: unknown): value is string {
   return typeof value === 'string' && /^[\x21-\x7e]{1,4096}$/.test(value) && !/[",;\\]/.test(value)
 }
 
+export function visitorId(value: unknown): string {
+  return typeof value === 'string' && /^[A-Za-z0-9_.%+=/-]{1,2048}$/.test(value) ? value : ''
+}
+
 export function cookieLogin(coda: Coda, credentials: Credentials): CookieLogin {
-  const { api, sid, userid, authUser = '0', pair = pairs[0][0], kind = 'cookie' } = credentials
+  // The earliest sessions had no pair name and always used the 3P pair.
+  const { api, sid, userid, authUser = '0', pair = '__Secure-3PAPISID', kind = 'cookie', companions } = credentials
   const names = pairs.find(p => p[0] === pair)
   if (kind !== 'cookie' || typeof authUser !== 'string' || !/^[0-9]$/.test(authUser) ||
       !names || !safeValue(api) || !safeValue(sid)) fail(coda, 'auth-required')
-  return { kind, userid, authUser, secret: api, cookie: names[0] + '=' + api + '; ' + names[1] + '=' + sid }
+  const parts = [names[0] + '=' + api, names[1] + '=' + sid]
+  if (companions !== undefined) {
+    if (typeof companions !== 'string' || companions.length > maxCookieBytes) fail(coda, 'auth-required')
+    let extra: Raw
+    try { extra = JSON.parse(companions) } catch { fail(coda, 'auth-required') }
+    if (!extra || typeof extra !== 'object' || Array.isArray(extra)) fail(coda, 'auth-required')
+    for (const name of Object.keys(extra)) {
+      if (!allowed.includes(name) || names.includes(name) || !safeValue(extra[name])) fail(coda, 'auth-required')
+      parts.push(name + '=' + extra[name])
+    }
+  }
+  const cookie = parts.join('; ')
+  if (cookie.length > maxCookieBytes) fail(coda, 'auth-required')
+  return { kind, userid, authUser, secret: api, cookie, visitor: visitorId(credentials.visitor) }
 }
 
 function youtube(c: Raw) {
@@ -38,38 +64,52 @@ function youtube(c: Raw) {
 
 function scoped(c: Raw) {
   return !(c.hostOnly === true && !/^music\./i.test(c.domain)) &&
-    (c.path === undefined || c.path === '/') && c.secure !== false
+    (c.path === undefined || c.path === '/') && c.secure !== false && c.partitionKey == null && c.partitioned !== true
 }
 
-function current(c: Raw) {
+function current(c: Raw, fromFile: boolean) {
   const expiry = c.expirationDate ?? c.expires
   if (expiry == null || expiry === -1 || c.session === true && expiry === 0) return true
-  return typeof expiry === 'number' && expiry > Date.now() / 1000 && expiry < 1e11
+  if (typeof expiry !== 'number' || !Number.isFinite(expiry)) return false
+  if (!fromFile && expiry >= 1e11) return expiry > Date.now()
+  return expiry > Date.now() / 1000 && expiry < 1e11
 }
 
-// Files must be YouTube-only exports. A WebView can also return IdP cookies,
-// which are ignored. Never mix names, profiles or domains to construct a pair.
+// Files must be YouTube-only exports. The WebView can also return IdP cookies.
+// Build one validated snapshot. Never mix domains, stores or partition keys.
 export function selectCookies(coda: Coda, input: Cookie[], fromFile: boolean, authUser = 0): Credentials {
-  const invalid = fromFile ? 'session-file' : 'auth-required'
-  if (!Number.isInteger(authUser) || authUser < 0 || authUser > 9) fail(coda, invalid)
-  if (!Array.isArray(input) || !input.length || fromFile && input.length > 128) fail(coda, invalid)
+  function invalid(conflict = false): never {
+    if (fromFile) fail(coda, 'session-file')
+    return rejectAuth(coda, 'cookies', conflict ? 'cookie-conflict' : 'missing-cookie')
+  }
+  if (!Number.isInteger(authUser) || authUser < 0 || authUser > 9) invalid(true)
+  if (!Array.isArray(input) || !input.length || fromFile && input.length > 128) invalid()
   const values = new Map<string, Raw>()
   for (const row of input as Raw[]) {
     if (!row || typeof row !== 'object' || !youtube(row)) {
-      if (fromFile) fail(coda, invalid)
+      if (fromFile) invalid()
       continue
     }
-    if (!pairs.some(pair => pair.includes(row.name))) continue
-    if (!scoped(row) || !current(row)) continue
-    if (!safeValue(row.value) || values.has(row.name)) fail(coda, invalid)
+    if (!allowed.includes(row.name) || !scoped(row) || !current(row, fromFile)) continue
+    if (!safeValue(row.value) || values.has(row.name)) invalid(true)
     values.set(row.name, row)
   }
   for (const [pair, name] of pairs) {
     const api = values.get(pair), sid = values.get(name)
-    if (api && sid && api.domain === sid.domain && api.storeId === sid.storeId &&
-        api.partitionKey == null && sid.partitionKey == null) {
-      return { kind: 'cookie', pair, api: api.value, sid: sid.value, authUser: String(authUser) }
+    if (!api || !sid) continue
+    const sameScope = (row: Raw) => row.domain === api.domain && row.storeId === api.storeId
+    if (!sameScope(sid)) invalid(true)
+    const credentials: Credentials = { kind: 'cookie', pair, api: api.value, sid: sid.value, authUser: String(authUser) }
+    const extra: Credentials = {}
+    for (const [key, row] of values) {
+      if (key === pair || key === name) continue
+      if (row.storeId !== api.storeId) invalid(true)
+      if (sameScope(row)) extra[key] = row.value
     }
+    if (Object.keys(extra).length) credentials.companions = JSON.stringify(extra)
+    try { cookieLogin(coda, credentials) } catch { invalid(true) }
+    trace(coda, 'cookies', credentials.companions ? 'companions' : 'paired')
+    return credentials
   }
-  return fail(coda, invalid)
+  return invalid()
 }

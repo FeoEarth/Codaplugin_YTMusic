@@ -1,6 +1,6 @@
 # YouTube Music for Coda
 
-独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。插件版本 **1.2.0**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
+独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。插件版本 **1.2.1**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
 
 **登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在回到 YouTube Music 后点「完成」。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
 
@@ -8,7 +8,7 @@
 
 ## 安装与更新
 
-- [下载 youtube-music.codaplugin](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.0/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
+- [下载 youtube-music.codaplugin](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.1/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
 ```text
@@ -34,14 +34,14 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 
 正式版只申请 `net` 和 `ui.web`。宿主在隔离窗口中打开网页。插件校验 YouTube Cookie、活动账号和私有歌单库后，交由宿主保存凭据。切换账号或退出会清除旧会话缓存并废弃迟到响应。登录失败或取消不会弹出文件选择器。
 
-保留 1.0.0 和 1.1.0 的有效会话。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
+兼容 1.0.0 至 1.2.0 已保存的有效会话。如果 1.2.0 在 HTTP 200 后提示「账号资料未确认」，请升级并重新打开网页登录。旧会话中缺少的网页信息只能通过新登录取得。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
 
-不申请通配域名、插件存储或独立密钥槽。网络请求拒绝重定向，关闭共享 Cookie 罐。诊断只记录固定文本与 HTTP 状态。
+不申请通配域名、插件存储或独立密钥槽。网络请求拒绝重定向，关闭共享 Cookie 罐。登录诊断只记录固定阶段、结果类别和经过校验的状态码。参见[故障排查](LOGIN.md)和[宿主协议限制](HOST_LIMITS.md)。
 
 | 授权域名 | 用途 |
 | --- | --- |
 | `youtubei.googleapis.com` | 游客只读 InnerTube 与公开逐行歌词，无账号凭据 |
-| `music.youtube.com` | 网页登录入口、登录后的请求。只有该域的 InnerTube 请求携带会话凭据 |
+| `music.youtube.com` | 网页登录、一次同站点网页配置读取及登录后的 InnerTube 请求。YouTube 会话只发送到该域 |
 | `youtube.com` | Android 隔离网页向插件交付 YouTube 父域 Cookie 时需要精确授权 |
 | `oauth2.googleapis.com` | 仅用于刷新和撤销 1.1.0 保存的 macOS OAuth 授权 |
 | `s.youtube.com` | 平台返回的播放记录路径，禁用 Cookie 和授权头 |
@@ -76,7 +76,7 @@ JSC=/path/to/jsc QJS=/path/to/qjs npm run engines
 ```
 
 - `sdk/coda.d.ts` 固定原版 SDK。更新时核对接口、摘要及 [第三方声明](THIRD_PARTY.md)。
-- `src/auth.ts` 实现账号生命周期，`src/signin.ts` 处理登录交互，`src/session.ts` 筛选 Cookie，`src/oauth.ts` 负责令牌管理。
+- `src/auth.ts` 实现账号生命周期，`src/signin.ts` 处理登录交互，`src/session.ts` 筛选 Cookie，`src/identity.ts` 校验当前账号与私有歌单库，`src/diagnostics.ts` 限制登录日志字段，`src/oauth.ts` 负责令牌管理。
 - `src/client.ts` 管理传输。读请求短时合并、最多缓存 8 项，常规条目 45 秒，播放器 12 秒。网络错误或 5xx 最多重试一次，429 遵守 Retry-After。写操作不自动重试。
 - `src/items.ts`、`src/pages.ts` 与 `src/tree.ts` 解析已知结构。完整读取遇到循环游标、超过 50 页或宿主超时会失败，避免把截断结果用于迁移。取消依赖宿主停止调用和插件会话失效检查。SDK 没有 AbortSignal。
 - `src/index.ts` 绑定直接网页登录入口，`src/plugin.ts` 同步注册能力。其余模块按搜索、目录、发现、账号库、播放、歌词及评论分工。
