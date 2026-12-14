@@ -1,4 +1,4 @@
-# YouTube Music 1.2.7 候选 C 播放与实测
+# YouTube Music 1.2.7 候选 D 播放与实测
 
 ## 如何试听
 
@@ -8,6 +8,8 @@ Android 覆盖安装后，在「权限管理 → 高级网络设置 → 网络�
 2. 选择你想听的版本。普通搜索优先保留歌曲结果，服务明确返回无结果页时才补查视频。视频结果来自 YouTube Music 的视频目录，能搜到不保证能在设备或地区播放。插件不会把封面相似的其他版本替换进队列。
 3. 在音质列表查看限制说明。Android 取流失败时也可能在短提示中看到指令。若看到 `ytopen` 加六位数字，选中同一平台，把完整指令输入歌曲搜索。系统会打开这首歌的官方播放页。Android 可能要求确认。若出现「跳过」按钮，可按页面提示手动点击，其他广告由官方播放器处理。
 4. 这是一次外部打开操作，搜索本身不返回虚构的歌曲。浏览器或官方 App 使用自己的登录状态。Coda 不控制其播放，也不代为上报。若宿主没有展示指令、切换了运行实例或未将搜索交给插件，可直接使用官方客户端或在 Coda 换源。
+
+候选 D 在歌曲搜索中支持指令补全。输入 `ytopen` 或继续输入部分数字，仅剩一条有效匹配时才建议完整指令。精确提交后才打开页面，插件不会把指令交给 YouTube 的关键词接口。宿主可自行决定是否显示建议。
 
 指令仅在当前会话内保留五分钟，一次有效，最多同时保留 16 条。它只对应提示所属视频，不能接受任意外部网址。搜索建议、自动匹配、预加载和重复取流都不打开浏览器。宿主可能保存搜索历史。切换账号后旧指令失效。
 
@@ -23,9 +25,9 @@ Android 覆盖安装后，在「权限管理 → 高级网络设置 → 网络�
 
 | 身份 | 真实观测 | 仍需验证 |
 | --- | --- | --- |
-| 游客，云端 | 候选 C 的 Android 选档发出 6 次查询，Apple 选档 10 次。各有一次媒体请求在 HTTPS 隧道阶段收到 `CONNECT 403` | 未向 CDN 完成 HTTP 请求，无音频字节、PCM 或设备声音 |
-| 游客，SG | 校验候选包后读取 12 条公开视频搜索结果。第一条视频带搜索会话请求，HTTP 200，`LOGIN_REQUIRED` 且明确提示需要人机验证。插件触发 `913` 提示后测试停止 | 无媒体地址。测试使用命令行桥接，未见真实 WebView 或扬声器输出 |
-| 免费账号 | 候选 B 取流 8 次，5 次 `923`，3 次插件返回地址但宿主报 `io`。截图确认至少一次 CDN HTTP 403，无声音 | 候选 C 需在同一设备核实媒体读取、解码及出声 |
+| 游客，云端 | 候选 D 的 Android 和 Apple 选档各发出 9 次查询。各有一次媒体请求在 HTTPS 隧道阶段收到 `CONNECT 403` | 未向 CDN 完成 HTTP 请求，无音频字节、PCM 或设备声音 |
+| 游客，SG | 校验候选 C 后读取 12 条公开视频搜索结果。第一条视频带搜索会话请求，HTTP 200，`LOGIN_REQUIRED` 且明确提示需要人机验证。插件触发 `913` 提示后测试停止 | 无媒体地址。测试使用命令行桥接，未见真实 WebView 或扬声器输出 |
+| 免费账号 | 候选 C 更新后 14 次取流均失败，4 次 `937` 含一次真实 CDN HTTP 403，10 次 `923`。用户确认 `ytopen` 官方网页可以播放 | Coda 内没有出声证据。候选 D 未装机 |
 | Premium | 没有使用真实会员账号 | 账号、媒体读取、解码与出声均待验。会员标记不能代替曲目授权 |
 
 用户的 1.2.6 与候选 A 取流记录都走到了播放状态检查之后的音频交付阶段，没有证据指向 `913`。游客对照中另有四首歌共 16 条独立音轨带 `s` 和 `lsig`，没有完成的媒体签名。`lsig` 不能代替媒体签名。另有已签名的公开视频，可以进入地址选择阶段。结果随曲目、账号、地区和时间变化。
@@ -34,7 +36,7 @@ Android 覆盖安装后，在「权限管理 → 高级网络设置 → 网络�
 
 ## 处理规则
 
-| 条件 | 1.2.7 候选 C 的处理 |
+| 条件 | 1.2.7 候选 D 的处理 |
 | --- | --- |
 | 播放状态 | 使用当前身份及 `WEB_REMIX` 的纯音频请求。同一视频的主入口或播放按钮返回 `playerParams` 时，按平台含义传给 `player.params`，仅保留在该会话内两分钟，最多 96 项。拒绝登录失效、身份降为游客、地区或年龄限制、视频不符等情况。只有明确的会员拒绝归为 `911` |
 | 直播 | 真实直播、即将开始、流式地址及分段格式单独处理。有固定时长的点播也可能带 `liveStreamabilityRenderer` 的轮询和结束画面字段，仅凭这些字段不再报 `918` |
@@ -62,6 +64,18 @@ Android 覆盖安装后，在「权限管理 → 高级网络设置 → 网络�
 Android 的播放查询和媒体预读使用与宿主音频读取相同的 `Coda Android` 标识。音质查询不预读。取流才向同一 HTTPS 地址请求第 0 至 4095 字节，不携带 Cookie 或授权头。检查状态、返回区间、已知总长度及 MP4 或 WebM 文件头。收到 200 或 206 但字节不符时，至多再检查一个同档位的不同容器。401、403、网络失败和宿主拒绝都不会触发这种回退。单个播放响应只短暂复用已完成的检查结果，最多 10 秒，切换账号立即隔离。Apple 端不预读。
 
 [Metrolist 使用的 InnerTubeX 客户端表](https://github.com/MetrolistGroup/innertubex/blob/96a4731632ef132eee52c8bdfd028c2dd62e194a/src/commonMain/kotlin/com/metrolist/innertubex/extraction/strategy/PlaybackClientCatalog.kt#L274-L286)将 `WEB_REMIX` 的播放查询与 Google Video 媒体请求分开。其[媒体证明规则](https://github.com/MetrolistGroup/innertubex/blob/96a4731632ef132eee52c8bdfd028c2dd62e194a/src/commonMain/kotlin/com/metrolist/innertubex/extraction/strategy/PlaybackClientCatalog.kt#L41-L48)要求与视频绑定的来源证明，会员有时适用不同规则。这是第三方实现的判断。现有 SDK 没有为插件签发该证明或移交官方播放器会话的接口。插件不生成或借用证明。新增的网络权限、播放编号、登录状态和已完成的媒体签名都不能代替服务端授权。单凭 403 无法判断具体缺少哪项条件，也无法确定有无会员或人机验证要求。
+
+## 解析网站的交付方式
+
+本次只读公开代码和协议文档。没有向第三方解析服务提交用户的搜索、播放链接、Cookie 或账号。下表描述所查源码，线上站点的具体部署可能不同。
+
+| 项目 | 从查询到可播放字节 | 对本插件的影响 |
+| --- | --- | --- |
+| [cobalt API](https://github.com/imputnet/cobalt/blob/a636575b09de1fc55d9b8cd98cac88f5f2f16b42/docs/api.md#L97-L124) | 区分原站地址、服务器隧道和客户端处理。隧道可能由服务器重新封装或[调用 FFmpeg 转码](https://github.com/imputnet/cobalt/blob/a636575b09de1fc55d9b8cd98cac88f5f2f16b42/api/src/stream/ffmpeg.js#L52-L90) | 参考[原始音轨选择](https://github.com/imputnet/cobalt/blob/a636575b09de1fc55d9b8cd98cac88f5f2f16b42/api/src/processing/services/youtube.js#L465-L484)。只收到原站直链时，手机仍需单独通过 CDN 检查 |
+| [Piped Backend](https://github.com/TeamPiped/Piped-Backend/blob/6d0ad0698947ad3b4da72ec89d277c2f9a8ec187/src/main/java/me/kavin/piped/utils/CollectionUtils.java#L51-L67) | 保存格式、码率、长度与音轨身份，将媒体地址[改写到代理](https://github.com/TeamPiped/Piped-Backend/blob/6d0ad0698947ad3b4da72ec89d277c2f9a8ec187/src/main/java/me/kavin/piped/utils/URLUtils.java#L51-L56) | 同档位优先使用服务标明的默认音轨。备用容器仅限同一音轨 ID，缺少 ID 时要求两边都没有 ID。音轨标识只在内存中比较 |
+| [Invidious](https://github.com/iv-org/invidious/blob/1ee5530ccedf75aa52080643df472249d0807105/src/invidious/routes/video_playback.cr#L132-L199) | 代理按 Range 取分段并核对媒体总长度。另有 [Shaka 与浏览器媒体接口](https://github.com/iv-org/invidious/blob/1ee5530ccedf75aa52080643df472249d0807105/assets/js/sabr_player.js#L454-L525)处理 SABR | 对 206 校验范围和资源大小，必要时从 `Content-Range` 补齐总长度。QuickJS 和 JavaScriptCore 插件入口没有浏览器媒体元素或 MediaSource |
+
+代理方案要求服务持续传输音频，处理带宽、授权、失效和拖动。增加解析站域名只会放开网络访问。官方网页独立完成会话与广告决策，`ui.openExternal` 不提供网页音频回传。现有插件没有接入第三方解析、代签或媒体转发。域名、登录、广告、媒体签名和 CDN 授权需分别验证。
 
 ## 播放器与宿主对照
 

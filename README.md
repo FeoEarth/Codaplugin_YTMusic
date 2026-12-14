@@ -1,24 +1,26 @@
 # YouTube Music for Coda
 
-独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选 C**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
+独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选 D**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
 
 **登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在回到 YouTube Music 后点「完成」。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
 
 **Android 升级后登录报 `744`**　点「前往权限管理」→ 展开「高级网络设置」→ 在「网络权限」中单独开启 `www.youtube.com` → 点页顶「保存更改」→ 重新网页登录。保留原有域名授权，无需全部允许或重新安装。若已开启仍报错，请[检查对应的 HTTPS 地址授权](LOGIN.md#android-登录报-744)。
 
-**Android 安装候选 C**　可用本地文件覆盖安装。打开插件「权限管理」→「高级网络设置」→「网络权限」，只新增 `*.googlevideo.com` 并「保存更改」。原有登录和播放授权保持不变，无需开启「所有公网域名」。`936` 表示此项读取被宿主拦截。`937` 表示服务器拒绝媒体请求，扩大域名权限无法解决。
+**Android 安装候选 D**　可用本地文件覆盖安装。打开插件「权限管理」→「高级网络设置」→「网络权限」，只新增 `*.googlevideo.com` 并「保存更改」。原有登录和播放授权保持不变，无需开启「所有公网域名」。`936` 表示此项读取被宿主拦截。`937` 表示服务器拒绝媒体请求，扩大域名权限无法解决。
 
 **播放公开视频**　在 YouTube Music 的歌曲搜索中输入 `video: 关键词`，或粘贴 YouTube Music、YouTube 的 `watch` 链接或 `youtu.be` 分享链接。直接选择对应版本。一般歌曲搜索保留原有排序。
 
 **遇到 `913`**　YouTube 明确要求人机、年龄或内容验证。支持在取流时打开验证窗口的 Android 宿主可以显示对应的官方页面。完成后按「已完成验证，重新检查」。插件只用原会话重查一次。网页独立登录不会替换插件账号。宿主若拒绝打开，可在 Coda 的 YouTube Music 账号页重新网页登录，或用官方播放器。验证结果未必能跨会话生效。
 
-**遇到 `922`、`923` 或 `937`**　若播放提示或音质限制说明显示 `ytopen` 加六位数字，在同一插件的歌曲搜索中输入这条指令即可前往官方播放器。指令五分钟内有效，只能用一次。可跳过的广告由你在官方界面点「跳过」。外部播放不进入 Coda 队列。也可以在 Coda 换源。[播放实测与操作](PLAYBACK.md) · [诊断表](DIAGNOSTICS.md#播放与音质)
+**遇到 `922`、`923` 或 `937`**　在同一插件的歌曲搜索中输入播放提示或音质限制说明中的 `ytopen` 加六位数字。若只有一项匹配，输入 `ytopen` 可看到完整指令建议。提交完整指令才会打开官方播放器。指令五分钟内有效，只能用一次。可跳过的广告由你在官方界面点「跳过」。外部播放不进入 Coda 队列。也可以在 Coda 换源。[播放实测与操作](PLAYBACK.md) · [诊断表](DIAGNOSTICS.md#播放与音质)
+
+**解析网站与播放器**　[对照 cobalt、Piped 和 Invidious](PLAYBACK.md#解析网站的交付方式)。插件不会向公共解析服务提交歌曲、账号或媒体地址。
 
 **使用风险**　游客和免费账号均可搜索和查询播放条件，个人音乐库需要登录。非官方 InnerTube 接口可能变化，使用可能违反服务条款、触发账号安全验证或限制。Premium 无法保证第三方音源可用。请根据自己的风险承受能力选择是否登录。
 
 ## 安装与更新
 
-- [真机候选包 1.2.7 C](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/ff9ee76fcf6fea440f7463366f82273144b18e85/youtube-music.codaplugin) 可手动安装。请先核对[校验文件](SHA256SUMS)。本分支的订阅文件按将来的正式标签生成，正式发布前请勿订阅此分支。真机实播待确认。[验收记录](VERIFICATION.md)
+- [真机候选包 1.2.7 D](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/99347015cdb6c075984bc3d6766bcfdf4351d067/youtube-music.codaplugin) 可手动安装。请先核对[校验文件](SHA256SUMS)。本分支的订阅文件按将来的正式标签生成，正式发布前请勿订阅此分支。候选 C 真机确认官方网页能播放，Coda 内取流仍失败。候选 D 尚未通过真机出声验收。[验收记录](VERIFICATION.md)
 - [下载稳定版 1.2.6](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
@@ -59,7 +61,7 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 | `*.googlevideo.com` | Android 仅检查选中音轨的 HTTPS `/videoplayback` 地址，请求前 4 KiB，不携带账号凭据 |
 | `s.youtube.com` | 平台返回的播放记录路径，禁用 Cookie 和授权头 |
 
-完整音频和图片由宿主加载。Android 交付前检查同一媒体地址的起始字节、容器和长度。检查通过不保证能解码或拖动。Apple 端仅交付经过地址与授权检查的 AAC。可读取 `signatureCipher`、`signature_cipher` 或 `cipher` 内已完成的签名。对于与内置播放器版本匹配的 `s` 封装，插件只在播放状态、视频、音轨、广告、许可证和签名覆盖字段检查通过后尝试本地还原。遇到未知布局仍会拒绝交付。插件不执行远程脚本，不自动跳广告。开启官方网页时仅使用曲目 ID，不转交插件的会话、媒体地址或跟踪参数。
+完整音频和图片由宿主加载。Android 交付前检查同一媒体地址的起始字节、容器和长度。缺少文件大小时可从有效的 `Content-Range` 读取总长度。同档位优先选明确标出的默认音轨，格式回退核对音轨 ID。检查通过不保证能解码或拖动。Apple 端仅交付经过地址与授权检查的 AAC。可读取 `signatureCipher`、`signature_cipher` 或 `cipher` 内已完成的签名。对于与内置播放器版本匹配的 `s` 封装，插件只在播放状态、视频、音轨、广告、许可证和签名覆盖字段检查通过后尝试本地还原。遇到未知布局仍会拒绝交付。插件不执行远程脚本，不自动跳广告。开启官方网页时仅使用曲目 ID，不转交插件的会话、媒体地址或跟踪参数。
 
 ### 跨平台迁移与音源优选
 
