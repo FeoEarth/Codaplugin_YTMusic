@@ -1,7 +1,6 @@
-// YouTube's public player 6a2b8527 identifies its wire format by this
-// timestamp. Keep the request and decoder together. Never derive a version
-// from the clock, execute remote JS or use this for a different format.
-export const signatureTimestamp = 20796
+// The observed build and its wire format are a pair. Neither a newer
+// Music frontend nor the shape of a payload identifies this decoder.
+export const supportedPlayer = { id: '6a2b8527', signatureTimestamp: 20796 } as const
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 
@@ -38,7 +37,8 @@ function framed(value: string) {
 // A fixed permutation of the service's own bytes for the supported player.
 // Unknown inputs stay restricted. This neither generates a signature nor
 // modifies any other part of the service-issued URL.
-export function mediaSignature(wire: string): string | undefined {
+export function mediaSignature(wire: string, signatureTimestamp?: number): string | undefined {
+  if (signatureTimestamp !== supportedPlayer.signatureTimestamp) return
   if (![101, 105, 109].includes(wire.length) || !/^[\w=-]+$/.test(wire)) return
   const chars = wire.split('')
   function swap(a: number, b: number) {
