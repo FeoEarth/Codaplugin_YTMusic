@@ -16,9 +16,15 @@ export function bundle(variant = 'web') {
 }
 export const { archive, file, manifest } = bundle()
 export const reply = (body, status = 200, headers = {}) => ({
-  json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body), status, ok: status >= 200 && status < 300,
+  bytes: async () => new Uint8Array(body), json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body), status, ok: status >= 200 && status < 300,
   headers: { get(name) { return headers[name] ?? null } }
 })
+
+// Synthetic bytes for offline bridge tests only. Live checks supply the actual CDN response.
+export function prefix(format = 'm4a') {
+  const bytes = format === 'm4a' ? [0,0,0,24,102,116,121,112,105,115,111,109] : [26,69,223,163,159,66,134,129,1,66,247,129]
+  return reply(bytes, 206, { 'Content-Range': 'bytes 0-11/50000' })
+}
 
 export function host(handler, { lang = 'en', platform = 'ios', openWebSession, openExternal,
   variant = 'web', inputs = [], files, timer = setTimeout, clock } = {}) {

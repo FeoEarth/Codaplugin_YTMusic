@@ -1,4 +1,5 @@
 import type { Capabilities, QualityOption } from '../sdk/coda'
+import { mediaDelivery } from './media'
 import { audio, tiers } from './audio'
 import { Issue } from './delivery'
 import type { Client } from './client'
@@ -27,6 +28,11 @@ const errors: Record<Issue, [string, string?]> = {
   [Issue.GuestPermission]: ['permission-denied', 'player-guest-permission'],
   [Issue.MusicPermission]: ['permission-denied', 'player-music-permission'],
   [Issue.InvalidEnvelope]: ['no-stream', 'player-envelope'],
+  [Issue.MediaPermission]: ['permission-denied', 'media-permission'],
+  [Issue.MediaDenied]: ['no-stream', 'media-denied'],
+  [Issue.MediaTransport]: ['network', 'media-transport'],
+  [Issue.MediaStatus]: ['no-stream', 'media-status'],
+  [Issue.MediaBytes]: ['no-stream', 'media-bytes'],
   [Issue.AudioUnconfirmed]: ['no-stream', 'player-unconfirmed']
 }
 
@@ -106,7 +112,7 @@ async function available(api: Client, id: string, confirm?: () => Promise<boolea
   }
   api.check()
   authorize(api, data, id)
-  return { ...audio(data, String(api.coda.device.platform) === 'android', id),
+  return { data, ...audio(data, String(api.coda.device.platform) === 'android', id),
     tracking: str(data.playbackTracking?.videostatsPlaybackUrl?.baseUrl) }
 }
 
@@ -135,27 +141,49 @@ export function playback(api: Client, official: OfficialPlayer, verify?: Verific
       throw e
     }
   }
-  const reports = new Map<string, { url: string, until: number }>()
+  const media = mediaDelivery(api)
+  const reports = new Map<string, { url: string, until: number, cpn?: string }>()
+  const external = [Issue.Ads, Issue.AdsAndCipher, Issue.Cipher, Issue.License, Issue.ServerAbr, Issue.Manifest,
+    Issue.Live, Issue.InvalidEnvelope, Issue.AudioUnconfirmed, Issue.MediaDenied, Issue.MediaBytes]
+  function unavailable(id: string, code: Issue, shape: Record<string, number | boolean>): never {
+    // Android may never open the quality picker. Offer an explicit handoff
+    // without launching a page because of a background source probe.
+    if (String(api.coda.device.platform) === 'android' && Date.now() >= noticeAfter &&
+        (external.includes(code) || code === Issue.MediaPermission)) {
+      const command = code === Issue.MediaPermission ? '' : official.offer(id)
+      if (command || code === Issue.MediaPermission) {
+        noticeAfter = Date.now() + 30_000
+        try { api.coda.ui.toast(explanation(api, code, command)) } catch { /* optional UI */ }
+      }
+    }
+    return reject(api, code, shape)
+  }
   return {
     'playback.audio@1': {
       namesOwnTiers: true,
       ...(verify && { timeoutMs: 60_000 }),
       async qualityOptions(song): Promise<QualityOption[]> {
         const id = song.id || ''
-        const { best, playable, reason, shape } = await available(api, id)
+        const { data, best, playable, reason, shape } = await available(api, id)
         api.check()
         if (!best.length) return reject(api, reason, shape)
-        const command = !playable.length && [Issue.Ads, Issue.AdsAndCipher, Issue.Cipher, Issue.License,
-          Issue.ServerAbr, Issue.Manifest, Issue.Live, Issue.InvalidEnvelope, Issue.AudioUnconfirmed].includes(reason) && official.offer(id)
-        return best.map(({ quality, title, blocked }) => blocked
+        const options = best.map(({ quality, title, blocked }) => {
+          const choice = playable.find(t => t.quality === quality)
+          const checked = choice && media.previous(data, choice)
+          if (!checked) return { quality, title, blocked }
+          return 'issue' in checked ? { quality, title, blocked: checked.issue }
+            : { quality, title: checked.source.title || title, blocked }
+        })
+        const command = options.every(t => t.blocked) && options.some(t => t.blocked && external.includes(t.blocked)) && official.offer(id)
+        return options.map(({ quality, title, blocked }) => blocked
           ? { quality, title, restriction: explanation(api, blocked, command || undefined) } : { quality, title })
       },
       async getAudioSource(song, requested) {
         const id = song.id || ''
         reports.delete(id)
-        const { best, playable, reason, shape, tracking } = await resolve(id)
+        const { data, best, playable, choices, reason, shape, tracking } = await resolve(id)
         api.check()
-        if (!playable.length) return reject(api, reason, shape)
+        if (!playable.length) return unavailable(id, reason, shape)
         const index = tiers.indexOf(requested)
         const eligible = playable.filter(s => index < 0 || tiers.indexOf(s.quality) <= index)
         // Never silently upgrade a restricted selection to a higher tier.
@@ -163,11 +191,14 @@ export function playback(api: Client, official: OfficialPlayer, verify?: Verific
         const blocked = best.find(t => t.quality === requested)?.blocked
         if (!eligible.length && blocked) return reject(api, blocked, shape)
         const chosen = eligible[eligible.length - 1] || playable[0]
+        const result = await media.select(data, chosen, choices)
+        api.check()
+        if ('issue' in result) return unavailable(id, result.issue, { ...shape, mediaHttp: result.http })
         if (api.user && tracking) {
-          reports.set(id, { url: tracking, until: Date.now() + 10 * 60 * 1000 })
+          reports.set(id, { url: tracking, cpn: result.cpn, until: Date.now() + 10 * 60 * 1000 })
           if (reports.size > 16) reports.delete(reports.keys().next().value!)
         }
-        return chosen
+        return result.source
       }
     },
     'reports@1': {
@@ -175,7 +206,7 @@ export function playback(api: Client, official: OfficialPlayer, verify?: Verific
         if (!api.user || event.type !== 'start') return
         const report = reports.get(event.song.id)
         reports.delete(event.song.id)
-        if (report && report.until > Date.now()) await api.report(report.url)
+        if (report && report.until > Date.now()) await api.report(report.url, report.cpn)
       }
     }
   }

@@ -10,7 +10,8 @@ export const enum Issue {
   AdsAndCipher = 923, ServerAbr = 924, Manifest = 925, MissingUrl = 926,
   Codec = 927, UnsafeUrl = 928, Expiry = 929, AlternateTrack = 930,
   Headers = 931, GuestPermission = 932, MusicPermission = 933, AudioUnconfirmed = 934,
-  InvalidEnvelope = 935
+  InvalidEnvelope = 935, MediaPermission = 936, MediaDenied = 937, MediaTransport = 938,
+  MediaStatus = 939, MediaBytes = 940
 }
 
 export function count(value: unknown) {
@@ -24,7 +25,8 @@ export function licensed(f: Raw) {
     f.fairPlayKeyUri || f.drmInfo || f.drmFamily || f.licenseUrl)
 }
 
-type Address = { url: string, expires?: number, signed: boolean, signedAudio: boolean, unpacked?: boolean }
+export type MediaContext = { addVersion: boolean, addNonce: boolean }
+type Address = { context?: MediaContext, url: string, expires?: number, signed: boolean, signedAudio: boolean, unpacked?: boolean }
 type Envelope = { url?: string, sig?: string, signature?: string, sp?: string, s?: string }
 const signaturePattern = /^[a-zA-Z0-9_.~-]{1,1024}={0,2}$/
 
@@ -90,16 +92,20 @@ export function address(f: Raw, permitted = false): Address | Issue {
   return resolved
 }
 
+export function mediaURL(url: string) {
+  return url.length <= 16384 &&
+    /^https:\/\/(?:[a-z0-9-]+\.)+googlevideo\.com\/videoplayback\?[^"'\s#\\\x00-\x1f\x7f]+$/i.test(url)
+}
+
 function validate(f: Raw, url: unknown): (Address & { signature?: string, signatureName: string, boundAudio: boolean }) | Issue {
   if (!url) return Issue.MissingUrl
-  if (typeof url !== 'string' || url.length > 16384 ||
-      !/^https:\/\/(?:[a-z0-9-]+\.)+googlevideo\.com\/videoplayback\?[^"'\s#\\\x00-\x1f\x7f]+$/i.test(url)) return Issue.UnsafeUrl
+  if (typeof url !== 'string' || !mediaURL(url)) return Issue.UnsafeUrl
   const fields = new Map<string, string>()
   try {
     for (const part of url.slice(url.indexOf('?') + 1).split('&')) {
       const cut = part.indexOf('=')
       const key = decodeURIComponent(cut < 0 ? part : part.slice(0, cut))
-      if (!['s', 'sig', 'signature', 'expire', 'mime', 'live', 'source', 'itag', 'id', 'sparams'].includes(key)) continue
+      if (!['s', 'sig', 'signature', 'expire', 'mime', 'live', 'source', 'itag', 'id', 'sparams', 'lsparams', 'c', 'cpn', 'cver'].includes(key)) continue
       if (fields.has(key)) return key === 'expire' ? Issue.Expiry : Issue.UnsafeUrl
       fields.set(key, cut < 0 ? '' : decodeURIComponent(part.slice(cut + 1)))
     }
@@ -118,7 +124,13 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
   const covered = fields.get('sparams')?.split(',')
   const boundAudio = !!(f.itag && expires && covered &&
     ['id', 'itag', 'mime', 'expire'].every(key => fields.get(key) && covered.includes(key)))
-  return { url, expires, boundAudio, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
+  // Add only missing playback context to a Music URL. Both signatures
+  // can protect fields, even ones the service left empty or omitted.
+  const locked = (name: string) => fields.has(name) || !!covered?.includes(name) ||
+    !!fields.get('lsparams')?.split(',').includes(name)
+  const context = fields.get('c') === 'WEB_REMIX' && signature && boundAudio
+    ? { addVersion: !locked('cver'), addNonce: !locked('cpn') } : undefined
+  return { url, expires, boundAudio, context, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
     signed: !!signature, signedAudio: !!(mime && signature && expires) }
 }
 

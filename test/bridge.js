@@ -63,6 +63,13 @@ function asyncBridge(name, key, args) {
     const init = args[0]
     const body = init.url.startsWith('https://oauth2.googleapis.com/') ?
       Object.fromEntries(args[1].split('&').map(p => p.split('=').map(decodeURIComponent))) : JSON.parse(args[1] || '{}')
+    if (init.url.startsWith('https://test.googlevideo.com/videoplayback?')) {
+      if (!android || init.cookies || init.redirect !== 'error' || init.userAgent !== 'Coda Android' ||
+          init.headers.Range !== 'bytes=0-4095' || Object.keys(init.headers).length !== 1) throw Error('media isolation')
+      const prefix = { status: 206, headers: { 'content-range': 'bytes 0-11/50000' }, body: 'AAAAGGZ0eXBpc29t' }
+      Promise.resolve().then(() => turn('reply', [key, true, prefix]))
+      return
+    }
     if (dropSearch && body.query === 'cancel-probe') {
       dropSearch = false
       searchSent()

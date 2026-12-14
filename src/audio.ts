@@ -1,10 +1,10 @@
 import type { AudioSource, Quality } from '../sdk/coda'
-import { address, count, Issue, licensed } from './delivery'
+import { type MediaContext, address, count, Issue, licensed } from './delivery'
 import { advertising, live } from './player-context'
 import { type Raw, positive, rows, str } from './tree'
 
 export const tiers: Quality[] = ['standard', 'higher', 'exhigh']
-type Track = { quality: Quality, title: string, bitrate?: number, drc: boolean, estimated: boolean,
+type Track = { context?: MediaContext, quality: Quality, title: string, bitrate?: number, drc: boolean, estimated: boolean,
   source?: AudioSource & { quality: Quality }, blocked?: Issue }
 
 function quality(f: Raw, bitrate?: number): Quality | undefined {
@@ -56,9 +56,11 @@ function analyze(f: Raw, delivery: ReturnType<typeof address>, android: boolean,
   // Explicit denials have already stopped the request. Without the optional
   // renderer, require an exact video AND a separately signed audio resource.
   if (!allowed && !(matched && delivery.signedAudio)) return { ...track, blocked: Issue.AudioUnconfirmed }
-  return { ...track, source: { url: delivery.url, bitrate, title, quality: tier,
+  return { ...track, context: delivery.context, source: { url: delivery.url, bitrate, title, quality: tier,
     format: format === 'AAC' ? 'm4a' : 'opus', size, durationMs } }
 }
+
+export type Choice = Track & { source: AudioSource & { quality: Quality } }
 
 export function audio(data: Raw, android: boolean, id: string) {
   const media = data.streamingData
@@ -114,10 +116,11 @@ export function audio(data: Raw, android: boolean, id: string) {
   tracks.sort((a, b) => Number(!!b.source) - Number(!!a.source) || Number(a.drc) - Number(b.drc) ||
     (b.bitrate || 0) - (a.bitrate || 0))
   const best = tiers.map(q => tracks.find(t => t.quality === q)).filter((t): t is Track => !!t)
-  const playable = best.flatMap(t => t.source ? [t.source] : [])
+  const playable = best.filter((t): t is Choice => !!t.source)
+  const choices = tracks.filter((t): t is Choice => !!t.source)
   const reason = gate || [Issue.License, Issue.Cipher, Issue.InvalidEnvelope, Issue.Headers, Issue.Live, Issue.Manifest,
     Issue.UnsafeUrl, Issue.Expiry, Issue.AudioUnconfirmed, Issue.Codec, Issue.MissingUrl,
     Issue.Bitrate, Issue.AlternateTrack].find(n => failures.has(n)) || Issue.Formats
-  return { best, playable, reason, shape: { ...shape, tiers: best.length, playable: playable.length,
+  return { best, playable, choices, reason, shape: { ...shape, tiers: best.length, playable: playable.length,
     restricted: best.length - playable.length, estimated: best.filter(t => t.estimated).length } }
 }

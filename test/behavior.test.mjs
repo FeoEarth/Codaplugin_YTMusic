@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { host, reply } from './host.mjs'
+import { host, prefix, reply } from './host.mjs'
 
 const a = { api: 'a.test', sid: 'aa', userid: '@alice' }
 const b = { api: 'b.test', sid: 'bb', userid: '@bob' }
@@ -182,7 +182,7 @@ test('serve only direct authorized audio with actual quality and codec support',
   assert.equal((await source(app)).bitrate, 130000)
   assert.equal((await app.caps['playback.audio@1'].getAudioSource(song, 'hires')).quality, 'exhigh')
   assert.equal((await app.caps['playback.audio@1'].qualityOptions(song)).length, 3)
-  assert.equal((await source(host(() => reply(player(formats)), { platform: 'android' }))).format, 'opus')
+  assert.equal((await source(host(c => c.path === '/videoplayback' ? prefix('opus') : reply(player(formats)), { platform: 'android' }))).format, 'opus')
   for (const extra of [{ signatureCipher: 'encrypted' }, { drmFamilies: ['test'] },
     { url: 'https://a.googlevideo.com.example.com/videoplayback?x=9' },
     { url: 'https://a.googlevideo.com/videoplayback?expire=10' }, { url: 'http://a.googlevideo.com/videoplayback?x=9' }]) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { host, reply } from './host.mjs'
+import { host, prefix, reply } from './host.mjs'
 import { testEnvelope } from './envelope.mjs'
 
 const song = { id: 'abcdefghijk' }
@@ -14,7 +14,7 @@ const ok = { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer:
 const player = (tracks, extra = {}) => ({
   playabilityStatus: ok, videoDetails: { videoId: song.id }, streamingData: { adaptiveFormats: tracks }, ...extra
 })
-const appFor = (data, platform = 'ios', status = 200) => host(() => reply(data, status), { platform })
+const appFor = (data, platform = 'ios', status = 200) => host(c => c.path === '/videoplayback' ? prefix() : reply(data, status), { platform })
 const source = (app, tier = 'higher') => app.caps['playback.audio@1'].getAudioSource(song, tier)
 const options = app => app.caps['playback.audio@1'].qualityOptions(song)
 function safe(app, ...details) {
@@ -133,7 +133,8 @@ test('audio-only formats, DRC fallback, real bitrate and per-device restrictions
   assert.equal(resolved.format, 'm4a')
   assert.equal(app.calls.length, 1)
   assert.equal((await source(appFor(player([drc])))).bitrate, 156000)
-  assert.equal((await source(appFor(data, 'android'), 'standard')).format, 'opus')
+  const android = host(c => c.path === '/videoplayback' ? prefix('opus') : reply(data), { platform: 'android' })
+  assert.equal((await source(android, 'standard')).format, 'opus')
 })
 
 test('a credentialed player reply that explicitly reports guest cannot authorize a track', async () => {
@@ -147,7 +148,8 @@ test('a credentialed player reply that explicitly reports guest cannot authorize
 test('guest and signed player permissions are separate from service denial, with no retries or stale failure cache', async () => {
   for (const [user, domain, code] of [[false, 'youtubei.googleapis.com', 932], [true, 'music.youtube.com', 933]]) {
     let granted = false
-    const app = host(() => {
+    const app = host(c => {
+      if (c.path === '/videoplayback') return prefix()
       if (!granted) throw { code: 'permission-denied', message: 'private-error', details: { status: 403 } }
       return reply(player([aac()]))
     }, { platform: 'android' })
@@ -159,7 +161,8 @@ test('guest and signed player permissions are separate from service denial, with
     granted = true
     assert.equal((await source(app)).format, 'm4a')
     assert.equal((await options(app)).length, 1)
-    assert.equal(app.calls.length, 3)
+    assert.equal(app.calls.length, 4)
+    assert.equal(app.calls.at(-1).path, '/videoplayback')
     safe(app)
   }
 })
@@ -205,7 +208,7 @@ test('guest, free, Premium and unknown plans use one Music request and the same 
       [[signed], {}, 922],
       [[aac()], {}, 0]
     ]) {
-      const app = host(c => c.path === 'account/account_menu'
+      const app = host(c => c.path === '/videoplayback' ? prefix() : c.path === 'account/account_menu'
         ? reply({ responseContext, activeAccountHeaderRenderer: { channelHandle: '@private', accountName: 'private-name' } })
         : reply(player(tracks, { responseContext, ...extra })), { platform: 'android', lang: 'zh-Hans' })
       if (account) {
@@ -225,8 +228,8 @@ test('guest, free, Premium and unknown plans use one Music request and the same 
         assert.equal(tiers[0].restriction, undefined)
         assert.equal((await source(app)).url, privateUrl)
       }
-      assert.equal(app.calls.length, account ? 2 : 1)
-      const call = app.calls.at(-1)
+      assert.equal(app.calls.length, (account ? 2 : 1) + Number(!code))
+      const call = app.calls.find(c => c.path === 'player')
       assert.equal(call.path, 'player')
       assert.equal(new URL(call.url).hostname, account ? 'music.youtube.com' : 'youtubei.googleapis.com')
       assert.equal(!!call.headers.Cookie, account)
@@ -481,7 +484,7 @@ test('Android confirmation clears the denied result only through a fresh, same-a
   for (const signedIn of [false, true]) {
     const prompts = []
     let reads = 0
-    const app = host(() => reply(++reads === 1 ? { ...challenge,
+    const app = host(c => c.path === '/videoplayback' ? prefix() : reply(++reads === 1 ? { ...challenge,
       responseContext: { mainAppWebResponseContext: { loggedOut: true } } } : player([aac()])), {
       platform: 'android', openWebSession: async request => {
         prompts.push(request)
@@ -498,8 +501,9 @@ test('Android confirmation clears the denied result only through a fresh, same-a
     assert.deepEqual(Object.keys(prompts[0].finish), ['button'])
     assert.ok(prompts[0].finish.button && prompts[0].title)
     assert.equal((await options(app))[0].restriction, undefined)
-    assert.equal(app.calls.length, 2)
-    for (const c of app.calls) {
+    assert.equal(app.calls.length, 3)
+    assert.equal(app.calls[2].path, '/videoplayback')
+    for (const c of app.calls.slice(0, 2)) {
       assert.equal(c.json.videoId, song.id)
       assert.equal(c.headers.Cookie, app.calls[0].headers.Cookie)
       assert.equal(!!c.headers.Cookie, signedIn)
@@ -601,7 +605,8 @@ test('the selected player version restores the original service bytes only for b
     const resolved = await source(app)
     assert.equal(resolved.url, url + '&sig=' + encodeURIComponent(signature))
     assert.equal(app.calls[0].json.playbackContext.contentPlaybackContext.signatureTimestamp, 20796)
-    assert.equal(app.calls.length, 1)
+    assert.equal(app.calls.length, 2)
+    assert.equal(app.calls[1].url, resolved.url)
     assert.equal(resolved.format, 'm4a')
     safe(app)
     assert.ok(!JSON.stringify(app.logs).includes(signature))

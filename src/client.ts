@@ -1,7 +1,7 @@
 import type { Coda, CodaResponse, FetchInit } from '../sdk/coda'
 import { PlayerHints } from './player-context'
 import { signatureTimestamp } from './media-signature'
-import { playerTTL } from './delivery'
+import { mediaURL, playerTTL } from './delivery'
 import type { OAuth } from './oauth'
 import { type CookieLogin, visitorId } from './session'
 import { statusCode } from './diagnostics'
@@ -9,6 +9,7 @@ import { type Raw, rows, str, errorCode } from './tree'
 
 export const origin = 'https://music.youtube.com'
 const webOrigin = 'https://www.youtube.com'
+const androidAgent = 'Coda Android'
 const guestAPI = 'https://youtubei.googleapis.com'
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 type Read = 'music/get_queue' | 'browse' | 'search' | 'music/get_search_suggestions' | 'next' | 'player'
@@ -50,6 +51,7 @@ export class Client {
   private nextSlot = 0
   private pausedUntil = 0
   private disposed = false
+  readonly playerVersion = '1.' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.01.00'
   readonly language: string
   readonly text: (key: string) => string
   constructor(readonly coda: Coda, private login?: Login) {
@@ -135,6 +137,14 @@ export class Client {
     return this.read('player', {
       videoId, isAudioOnly: true, ...(params && { params }), playbackContext: { contentPlaybackContext: { signatureTimestamp } }
     }, { fresh, deadline: Date.now() + 12_000 })
+  }
+
+  // Only the already selected, validated media address is accepted here.
+  // Match the Android host's media transport. Never use account headers.
+  async mediaPrefix(url: string) {
+    if (!mediaURL(url)) this.fail('invalid-response')
+    return this.request(url, { method: 'GET', userAgent: androidAgent,
+      headers: { Range: 'bytes=0-4095' } }, false, Date.now() + 3500)
   }
 
   browse(browseId: string, params?: string, fresh = false) {
@@ -259,7 +269,7 @@ export class Client {
     const parent = switcher && this.login?.kind === 'cookie' && this.login.parentDomain
     const target = !this.login || timed ? guestAPI : parent ? webOrigin : origin
     const day = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-    const version = timed ? '7.21.50' : switcher ? '2.' + day + '.00.00' : '1.' + day + '.01.00'
+    const version = path === 'player' ? this.playerVersion : timed ? '7.21.50' : switcher ? '2.' + day + '.00.00' : '1.' + day + '.01.00'
     const clientName = timed ? 'ANDROID_MUSIC' : switcher ? 'WEB' : 'WEB_REMIX'
     const client: Raw = { clientName, clientVersion: version, hl: this.language }
     const oauth = this.login?.kind === 'oauth' && !timed ? this.login : undefined
@@ -275,7 +285,9 @@ export class Client {
       headers['X-YouTube-Client-Version'] = version
       if (client.visitorData) headers['X-Goog-Visitor-Id'] = client.visitorData
       const res = await this.request(target + '/youtubei/v1/' + path + '?prettyPrint=false' + query, {
-        method: 'POST', headers, json: { ...body, context: { client, ...(headers.Cookie && { user: {} }) } }
+        method: 'POST', headers,
+        ...(path === 'player' && String(this.coda.device.platform) === 'android' && { userAgent: androidAgent }),
+        json: { ...body, context: { client, ...(headers.Cookie && { user: {} }) } }
       }, !write, deadline)
       const status = statusCode(res.status)
       if (!status) this.fail('invalid-response')
@@ -320,10 +332,13 @@ export class Client {
     return result
   }
 
-  async report(url: string) {
+  playbackNonce() {
+    return this.coda.codec.base64.encode(this.coda.crypto.randomBytes(12), { url: true })
+  }
+
+  async report(url: string, cpn = this.playbackNonce()) {
     this.requireUser()
     if (!/^https:\/\/(?:music|s)\.youtube\.com\/api\/stats\/playback\?[^\s#\\]+$/.test(url)) this.fail('unsupported')
-    const cpn = this.coda.codec.base64.encode(this.coda.crypto.randomBytes(12), { url: true })
     await this.request(url, { headers: { Origin: origin }, query: { cpn, c: 'WEB_REMIX', ver: '2' } }, false)
   }
 }

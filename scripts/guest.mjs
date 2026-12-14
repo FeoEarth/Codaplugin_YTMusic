@@ -8,6 +8,10 @@ export async function guest(call) {
     throw new Error('Disallowed integration request')
   }
   const args = ['-q', '-sS', '--proto', '=https', '--max-time', '7', '-w', '\n%{http_code}', '-H', 'Content-Type: application/json']
+  if (call.userAgent) {
+    if (call.path !== 'player' || call.userAgent !== 'Coda Android') throw Error('Unexpected agent')
+    args.push('--user-agent', call.userAgent)
+  }
   const headers = Object.entries(call.headers).map(([k, v]) => {
     if (/[\r\n]/.test(k + v)) throw Error('Invalid header')
     return k + ': ' + v

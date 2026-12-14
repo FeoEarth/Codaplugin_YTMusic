@@ -1,0 +1,177 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { host, prefix, reply } from './host.mjs'
+
+const song = { id: 'abcdefghijk' }
+const session = { userid: '@private', api: 'private-api', sid: 'private-sid', authUser: '2' }
+const base = 'https://media.googlevideo.com/videoplayback?id=private-object&expire=' + (Math.floor(Date.now() / 1000) + 3600)
+const params = '&lsig=private-lsig&sparams=expire%2Cid%2Citag%2Cmime&n=private%2Bopaque&sig=private-sig&c=WEB_REMIX'
+const aac = { itag: 140, mimeType: 'audio/mp4', bitrate: 128000, contentLength: '50000',
+  url: base + '&itag=140&mime=audio%2Fmp4' + params }
+const opus = { itag: 251, mimeType: 'audio/webm', bitrate: 150000, contentLength: '50000',
+  url: base + '&itag=251&mime=audio%2Fwebm' + params }
+function appFor(check, tracks = [aac], options = {}) {
+  return host(c => {
+    if (c.path === '/videoplayback') return check(c)
+    if (c.path === '/api/stats/playback') return reply('')
+    if (c.path !== 'player') throw Error('unexpected transport')
+    return reply({
+      playabilityStatus: { status: 'OK' }, videoDetails: { videoId: song.id },
+      streamingData: { adaptiveFormats: tracks },
+      playbackTracking: { videostatsPlaybackUrl: { baseUrl: 'https://s.youtube.com/api/stats/playback?private-stat' } }
+    })
+  }, { platform: 'android', ...options })
+}
+const tiers = app => app.caps['playback.audio@1'].qualityOptions(song)
+const source = app => app.caps['playback.audio@1'].getAudioSource(song, 'higher')
+const start = app => app.caps['reports@1'].reportPlayback({ type: 'start', song })
+function safe(app, extra) {
+  assert.doesNotMatch(JSON.stringify([app.logs, extra]), /private|https?:|cookie|SAPISID|authorization|abcdefghijk/i)
+}
+
+test('Android verifies the exact selected URL once, with the player version, an isolated nonce and no credentials', async () => {
+  const app = appFor(() => prefix())
+  await app.caps['auth@1'].restoreSession(session)
+  assert.equal((await tiers(app))[0].restriction, undefined)
+  assert.equal(app.calls.length, 1)
+  const item = await source(app)
+  assert.equal((await source(app)).url, item.url)
+  assert.equal(app.calls.length, 2)
+  const [player, media] = app.calls
+  assert.ok(player.headers.Cookie && player.headers.Authorization)
+  assert.ok(item.url.startsWith(aac.url + '&cver=' + player.json.context.client.clientVersion + '&cpn='))
+  const cpn = new URL(item.url).searchParams.get('cpn')
+  assert.match(cpn, /^[\w-]{16}$/)
+  assert.equal(media.url, item.url)
+  assert.equal(media.method, 'GET')
+  assert.equal(media.userAgent, 'Coda Android')
+  assert.equal(player.userAgent, media.userAgent)
+  assert.deepEqual({ ...media.headers }, { Range: 'bytes=0-4095' })
+  assert.ok(media.timeout > 0 && media.timeout <= 3500)
+  assert.equal(media.cookies, false)
+  assert.equal(media.redirect, 'error')
+  assert.ok(!media.body && !media.json && !media.query && !item.context && !item.cpn)
+  await start(app)
+  await start(app)
+  assert.equal(app.calls.length, 3)
+  assert.equal(app.calls[2].query.cpn, cpn)
+  assert.equal(app.calls[2].headers.Cookie, undefined)
+  assert.ok(!JSON.stringify(app.logs).includes(cpn))
+  safe(app)
+})
+
+test('existing, signed, foreign or ambiguous delivery parameters cannot be overwritten', async () => {
+  for (const url of [aac.url + '&cpn=original&cver=original', aac.url + '&lsparams=cpn%2Ccver',
+    aac.url.replace('id%2Citag', 'id%2Ccpn%2Ccver%2Citag'), aac.url.replace('WEB_REMIX', 'WEB')]) {
+    const app = appFor(() => prefix(), [{ ...aac, url }])
+    assert.equal((await source(app)).url, url)
+    assert.equal(app.calls[1].url, url)
+  }
+  for (const url of [aac.url + '&%63=WEB_REMIX', aac.url.replace('.com/', '.com@other.example/'),
+    aac.url.replace('https:', 'http:'), aac.url.replace('videoplayback?', 'redirect?')]) {
+    const app = appFor(() => prefix(), [{ ...aac, url }])
+    await assert.rejects(source(app), e => e.details.code === 928)
+    assert.equal(app.calls.length, 1)
+  }
+  const apple = appFor(() => { throw Error() }, [aac], { platform: 'ios' })
+  assert.ok((await source(apple)).url.startsWith(aac.url + '&cver='))
+  assert.equal(apple.calls.length, 1)
+})
+
+test('permission denial is not a CDN response and can be resolved without a new login', async () => {
+  for (const lang of ['en', 'zh-Hans', 'zh-Hant']) {
+    let grant = false
+    const app = appFor(() => {
+      if (!grant) throw { code: 'permission-denied', details: { status: 403 }, message: 'private-token' }
+      return prefix()
+    }, [aac], { lang })
+    await app.caps['auth@1'].restoreSession(session)
+    await assert.rejects(source(app), e => {
+      assert.equal(e.code, 'permission-denied')
+      assert.equal(e.details.code, 936)
+      assert.equal(e.details.structure.mediaHttp, 0)
+      assert.match(e.message, /\*\.googlevideo\.com/)
+      safe(app, [e.message, e.details])
+      return true
+    })
+    await start(app)
+    assert.equal(app.calls.length, 2)
+    grant = true
+    assert.equal((await source(app)).format, 'm4a')
+    assert.equal(app.calls.length, 3)
+  }
+})
+
+test('CDN refusals stop delivery across formats, suppress reports and allow an explicit official handoff only', async () => {
+  for (const status of [401, 403]) {
+    const opened = []
+    const app = appFor(() => reply('private-details', status), [aac, opus], { openExternal: async url => opened.push(url) })
+    await app.caps['auth@1'].restoreSession(session)
+    for (let n = 0; n < 2; n++) await assert.rejects(source(app), e => {
+      assert.equal(e.details.code, 937)
+      assert.equal(e.details.structure.mediaHttp, status)
+      safe(app, [e.details, e.message])
+      return true
+    })
+    const restriction = (await tiers(app))[0].restriction
+    assert.match(restriction, /^\[937\]/)
+    assert.equal(app.logs.filter(([s]) => s.startsWith('[937]')).length, 1)
+    await start(app)
+    assert.equal(app.calls.length, 2)
+    assert.equal(opened.length, 0)
+    const key = restriction.match(/ytopen\d{6}/)[0]
+    await app.caps['search@1'].searchSongs(key, 10, 0)
+    assert.deepEqual(opened, ['https://music.youtube.com/watch?v=' + song.id])
+    safe(app)
+  }
+})
+
+test('transport errors, invalid ranges and wrong containers cannot count as media', async () => {
+  for (const [check, issue, http] of [
+    [() => { throw { code: 'network', details: { status: 403 } } }, 938, 0],
+    [() => reply('private', 429), 939, 429], [() => reply('private', 500), 939, 500],
+    [() => reply(new Uint8Array(50000)), 940, 200], [() => prefix('opus'), 940, 206],
+    [() => reply([0,1], 206), 940, 206], [() => reply(new Uint8Array(500), 200), 940, 200],
+    ...['bytes 5-16/50000', 'bytes 0-11/1000', 'bytes 0-15/50000', ''].map(range => [
+      () => ({ ...prefix(), headers: { get: () => range } }), 940, 206])
+  ]) {
+    const app = appFor(check)
+    await assert.rejects(source(app), e => e.details.code === issue && e.details.structure.mediaHttp === http)
+    assert.equal(app.calls.length, 2)
+    safe(app)
+  }
+})
+
+test('only a mismatched successful read can try a second container in the same tier', async () => {
+  const app = appFor(() => prefix(), [opus, aac])
+  const chosen = await source(app)
+  assert.equal(chosen.format, 'm4a')
+  assert.equal(chosen.quality, 'higher')
+  assert.equal(app.calls.length, 3)
+  assert.ok(app.calls[1].url.startsWith(opus.url))
+  assert.equal(chosen.url, app.calls[2].url)
+  assert.match((await tiers(app))[0].title, /^AAC/)
+  assert.equal((await source(app)).url, chosen.url)
+  assert.equal(app.calls.length, 3)
+  const lower = appFor(() => prefix(), [opus, { ...aac, bitrate: 64000 }])
+  await assert.rejects(source(lower), e => e.details.code === 940)
+  assert.equal(lower.calls.length, 2)
+})
+
+test('an outstanding media read cannot block a second caller or survive an account change', async () => {
+  let release, first = true, entered
+  const started = new Promise(resolve => { entered = resolve })
+  const app = appFor(() => {
+    if (!first) return prefix()
+    first = false
+    return new Promise(resolve => { release = resolve; entered() })
+  })
+  const old = source(app)
+  await started
+  const current = await source(app)
+  await app.caps['auth@1'].restoreSession(session)
+  release(prefix())
+  await assert.rejects(old, e => e.code === 'cancelled')
+  assert.notEqual((await source(app)).url, current.url)
+  assert.equal(app.calls.filter(c => c.path === '/videoplayback').length, 3)
+})

@@ -47,7 +47,7 @@ function clean(app, e) {
 test('two blocked upgrades stop at 744, granting just www enables fresh verification, restore and private library', async () => {
   const app = upgrade()
   assert.equal(manifest.hosts.filter(h => h === web).length, 1)
-  assert.ok(!manifest.hosts.some(h => h.includes('*')))
+  assert.deepEqual(manifest.hosts.filter(h => h.includes('*')), ['*.googlevideo.com'])
   for (let attempt = 1; attempt <= 2; attempt++) {
     await assert.rejects(app.auth.webLogin(), e => {
       assert.equal(e.code, 'permission-denied')
