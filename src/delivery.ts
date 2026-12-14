@@ -1,3 +1,4 @@
+import { mediaSignature } from './media-signature'
 import { type Raw, rows, str } from './tree'
 
 export const enum Issue {
@@ -23,7 +24,7 @@ export function licensed(f: Raw) {
     f.fairPlayKeyUri || f.drmInfo || f.drmFamily || f.licenseUrl)
 }
 
-type Address = { url: string, expires?: number, signed: boolean, signedAudio: boolean }
+type Address = { url: string, expires?: number, signed: boolean, signedAudio: boolean, unpacked?: boolean }
 type Envelope = { url?: string, sig?: string, signature?: string, sp?: string, s?: string }
 const signaturePattern = /^[a-zA-Z0-9_.~-]{1,1024}={0,2}$/
 
@@ -46,7 +47,7 @@ function envelope(raw: unknown): Envelope | undefined {
   return parts
 }
 
-function unpack(f: Raw, raw: unknown): Address | Issue {
+function unpack(f: Raw, raw: unknown, permitted: boolean): Address | Issue {
   const form = envelope(raw)
   if (!form) return Issue.InvalidEnvelope
   const base = form.url ?? f.url
@@ -54,7 +55,15 @@ function unpack(f: Raw, raw: unknown): Address | Issue {
   const inner = validate(f, base)
   if (typeof inner === 'number') return inner
   if (f.url && f.url !== base) return Issue.InvalidEnvelope
-  if (form.s != null) return Issue.Cipher
+  if (form.s != null) {
+    if (inner.signed) return Issue.InvalidEnvelope
+    if (!permitted || !form.url || !inner.boundAudio) return Issue.Cipher
+    const signature = mediaSignature(form.s)
+    if (!signature) return Issue.Cipher
+    const result = validate(f, base + '&' + (form.sp || 'signature') + '=' + encodeURIComponent(signature))
+    if (typeof result === 'number') return result
+    return result.signedAudio ? { ...result, unpacked: true } : Issue.Cipher
+  }
   const value = form.sig ?? form.signature
   if (value != null && !signaturePattern.test(value)) return Issue.InvalidEnvelope
   if (!inner.signed && !value) return Issue.InvalidEnvelope
@@ -68,20 +77,20 @@ function unpack(f: Raw, raw: unknown): Address | Issue {
   return typeof result === 'number' || result.signed ? result : Issue.InvalidEnvelope
 }
 
-export function address(f: Raw): Address | Issue {
+export function address(f: Raw, permitted = false): Address | Issue {
   const direct = validate(f, f.url)
   const forms = [f.signatureCipher, f.signature_cipher, f.cipher].filter(v => v != null && v !== '')
   if (!forms.length || (typeof direct !== 'number' && direct.signedAudio)) return direct
-  const resolved = unpack(f, forms[0])
+  const resolved = unpack(f, forms[0], permitted)
   for (const form of forms.slice(1)) {
     if (form === forms[0]) continue
-    const other = unpack(f, form)
+    const other = unpack(f, form, permitted)
     if (typeof resolved === 'number' || typeof other === 'number' || other.url !== resolved.url) return Issue.InvalidEnvelope
   }
   return resolved
 }
 
-function validate(f: Raw, url: unknown): (Address & { signature?: string, signatureName: string }) | Issue {
+function validate(f: Raw, url: unknown): (Address & { signature?: string, signatureName: string, boundAudio: boolean }) | Issue {
   if (!url) return Issue.MissingUrl
   if (typeof url !== 'string' || url.length > 16384 ||
       !/^https:\/\/(?:[a-z0-9-]+\.)+googlevideo\.com\/videoplayback\?[^"'\s#\\\x00-\x1f\x7f]+$/i.test(url)) return Issue.UnsafeUrl
@@ -90,7 +99,7 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
     for (const part of url.slice(url.indexOf('?') + 1).split('&')) {
       const cut = part.indexOf('=')
       const key = decodeURIComponent(cut < 0 ? part : part.slice(0, cut))
-      if (!['s', 'sig', 'signature', 'expire', 'mime', 'live', 'source', 'itag'].includes(key)) continue
+      if (!['s', 'sig', 'signature', 'expire', 'mime', 'live', 'source', 'itag', 'id', 'sparams'].includes(key)) continue
       if (fields.has(key)) return key === 'expire' ? Issue.Expiry : Issue.UnsafeUrl
       fields.set(key, cut < 0 ? '' : decodeURIComponent(part.slice(cut + 1)))
     }
@@ -106,7 +115,10 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
   const mime = fields.get('mime')
   if ((mime != null && mime.toLowerCase() !== str(f.mimeType).split(';')[0].trim().toLowerCase()) ||
       (fields.has('itag') && f.itag != null && fields.get('itag') !== String(f.itag))) return Issue.UnsafeUrl
-  return { url, expires, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
+  const covered = fields.get('sparams')?.split(',')
+  const boundAudio = !!(f.itag && expires && covered &&
+    ['id', 'itag', 'mime', 'expire'].every(key => fields.get(key) && covered.includes(key)))
+  return { url, expires, boundAudio, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
     signed: !!signature, signedAudio: !!(mime && signature && expires) }
 }
 

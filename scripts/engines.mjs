@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { bundle } from '../test/host.mjs'
+import { testEnvelope } from '../test/envelope.mjs'
 
 const common = readFileSync('test/contract.js', 'utf8')
 const preloadTest = readFileSync('test/bridge.js', 'utf8')
@@ -22,7 +23,7 @@ for (const variant of ['web', 'import']) for (const [engine, platform, preload] 
     locales: { en: JSON.parse(file('locales/en.json')) } }
   const filename = 'dist/test-' + platform + '.js'
   const pieces = preloadTest.split('// HOST PRELOAD')
-  const code = ['const testVariant = ' + JSON.stringify(variant), 'const setup = ' + JSON.stringify(setup), common, pieces[0], preload,
+  const code = ['const sampleEnvelope = ' + JSON.stringify(testEnvelope(33, 32)), 'const testVariant = ' + JSON.stringify(variant), 'const setup = ' + JSON.stringify(setup), common, pieces[0], preload,
     pieces[1], '(function(){\n' + script + '\n})()', pieces[2]].join('\n;\n')
   try {
     writeFileSync(filename, code)

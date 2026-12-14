@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { host, reply } from './host.mjs'
+import { testEnvelope } from './envelope.mjs'
 
 const song = { id: 'abcdefghijk' }
 const privateUrl = 'https://test.googlevideo.com/videoplayback?key=private-value'
@@ -583,4 +584,57 @@ test('plain sign-in, signed formats and ads never prompt, and Apple and advanced
     await denied(app, code, kind)
     assert.equal(prompts, 0)
   }
+})
+
+function encodedMedia(...args) {
+  const { signature, wire } = testEnvelope(...args)
+  const url = base() + '&id=test&lsig=untouched&sparams=id%2Cexpire%2Citag%2Cmime'
+  const signatureCipher = 's=' + encodeURIComponent(wire) + '&sp=sig&url=' + encodeURIComponent(url)
+  return { signature, url, track: aac({ itag: 140, url: undefined, signatureCipher }) }
+}
+
+test('the selected player version restores the original service bytes only for bound, eligible audio', async () => {
+  for (const [r, s] of [[32, 31], [32, 32], [33, 32], [32, 33], [33, 33]]) {
+    const { signature, url, track } = encodedMedia(r, s)
+    const app = appFor(player([track]), 'android')
+    assert.equal((await options(app))[0].restriction, undefined)
+    const resolved = await source(app)
+    assert.equal(resolved.url, url + '&sig=' + encodeURIComponent(signature))
+    assert.equal(app.calls[0].json.playbackContext.contentPlaybackContext.signatureTimestamp, 20796)
+    assert.equal(app.calls.length, 1)
+    assert.equal(resolved.format, 'm4a')
+    safe(app)
+    assert.ok(!JSON.stringify(app.logs).includes(signature))
+  }
+})
+
+test('signature framing never authorizes an ad break, protected media, denied audio or a different session', async () => {
+  const { track } = encodedMedia()
+  for (const [data, code, kind] of [
+    [player([track], { adSlots: [{}] }), 923, 'no-stream'],
+    [player([track], { adPlacements: [{ adPlacementRenderer: { renderer: { adBreakServiceRenderer: {} } } }] }), 923, 'no-stream'],
+    [player([{ ...track, drmFamilies: ['test'] }]), 921, 'no-stream'],
+    [player([{ ...track, requiredHeaders: ['test'] }]), 931, 'no-stream'],
+    [player([track], { videoDetails: {} }), 922, 'no-stream'],
+    [player([track], { videoDetails: { videoId: '01234567890' } }), 902, 'invalid-response'],
+    [player([track], { playabilityStatus: { status: 'OK', audioOnlyPlayability: {} } }), 917, 'no-stream'],
+    [player([track], { playabilityStatus: { status: 'LOGIN_REQUIRED' } }), 910, 'auth-required'],
+    [player([track], { playabilityStatus: { status: 'UNPLAYABLE', reason: 'Premium required' } }), 911, 'membership-required']
+  ]) await denied(appFor(data), code, kind)
+  const app = appFor(player([track], { responseContext: { mainAppWebResponseContext: { loggedOut: true } } }))
+  await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private-api', sid: 'private-sid' })
+  await denied(app, 910, 'auth-required')
+})
+
+test('unsupported or malformed layouts, missing covered fields and mismatched metadata stay restricted', async () => {
+  const { track } = encodedMedia()
+  for (const damage of [
+    bytes => bytes[5]++, bytes => bytes[6]--, bytes => bytes[7] = 9,
+    bytes => bytes[8] = 2, bytes => bytes[9] = 0, bytes => bytes[9] = 254, bytes => bytes[41] = 7
+  ]) await denied(appFor(player([encodedMedia(32, 32, damage).track])), 922)
+  for (const replace of [
+    v => v.replace('sparams', 'unrelated'), v => v.replace('id%252Cexpire', 'id%252Cother'),
+    v => v.replace('s=', 's=longer-'), v => v.replace('s=', 's=%2F')
+  ]) await denied(appFor(player([{ ...track, signatureCipher: replace(track.signatureCipher) }])), 922)
+  await denied(appFor(player([{ ...track, itag: 141 }])), 928)
 })

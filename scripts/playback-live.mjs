@@ -46,11 +46,17 @@ const platform = process.env.YTM_PLATFORM || 'android'
 if (!['android', 'ios', 'macos'].includes(platform)) throw Error('Use android, ios or macos')
 let calls = 0, matches = 0, resolved = 0, attempts = 0
 let reads = 0, decodes = 0, outputs = 0
+let wrappedTracks = []
 const app = host(async call => {
   if (!['search', 'music/get_queue', 'player'].includes(call.path)) throw Error()
   const { data, status } = await guest(call)
   if (call.path === 'player') {
     calls++
+    const media = data?.streamingData
+    wrappedTracks = [...(media?.adaptiveFormats || []), ...(media?.formats || [])]
+      .filter(f => f?.mimeType?.startsWith('audio/'))
+      .map(f => new URLSearchParams(f.signatureCipher || f.signature_cipher || f.cipher || ''))
+      .filter(form => form.has('s') && form.has('url'))
     const details = data?.videoDetails
     const statusOK = data?.playabilityStatus?.status === 'OK'
     const matched = details?.videoId === call.json.videoId
@@ -77,7 +83,8 @@ try {
       const permitted = options.filter(o => !o.restriction)
       if (!permitted.some(o => o.quality === track.quality)) throw Error()
       resolved++
-      console.log('  eligible tiers', permitted.length, 'resolution ms', Date.now() - start)
+      const restored = wrappedTracks.some(f => track.url.startsWith(f.get('url') + '&' + (f.get('sp') || 'signature') + '='))
+      console.log('  eligible tiers', permitted.length, 'resolution ms', Date.now() - start, 'unpacked', restored)
       attempts++
       if (sample(track) || attempts >= 3) break
     } catch (e) {

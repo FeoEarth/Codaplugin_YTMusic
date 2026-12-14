@@ -1,5 +1,6 @@
 import type { Coda, CodaResponse, FetchInit } from '../sdk/coda'
 import { PlayerHints } from './player-context'
+import { signatureTimestamp } from './media-signature'
 import { playerTTL } from './delivery'
 import type { OAuth } from './oauth'
 import { type CookieLogin, visitorId } from './session'
@@ -130,9 +131,6 @@ export class Client {
   }
 
   player(videoId: string, fresh = false) {
-    // Ask for Music audio explicitly. The day number is ytmusicapi's
-    // approximate player-version hint, never a media signature or entitlement.
-    const signatureTimestamp = Math.floor(Date.now() / 86400000) - 1
     const params = this.hints.get(videoId)
     return this.read('player', {
       videoId, isAudioOnly: true, ...(params && { params }), playbackContext: { contentPlaybackContext: { signatureTimestamp } }

@@ -65,19 +65,26 @@ export function audio(data: Raw, android: boolean, id: string) {
   const adaptive = rows(media?.adaptiveFormats), regular = rows(media?.formats)
   const formats = [...adaptive, ...regular]
   const audio = formats.filter(f => /^audio\//i.test(str(f.mimeType)))
-  const delivery = audio.map(address)
+  const ads = advertising(data), broadcast = live(data)
+  // Playback authorization is checked before this point. Only unpack
+  // same-video, finite media with no pending ad or license obligations.
+  const permitted = data.videoDetails?.videoId === id && !broadcast && !ads.needsAdPlayer &&
+    !!media && !licensed(media) && !count(media.headers) && !count(media.requiredHeaders)
+  const delivery = audio.map(f => address(f, permitted && !licensed(f) &&
+    !count(f.headers) && !count(f.requiredHeaders) && !f.targetDurationSec && f.type !== 'FORMAT_STREAM_TYPE_OTF'))
   const grant = data.playabilityStatus?.audioOnlyPlayability?.audioOnlyPlayabilityRenderer
   const shape = {
     audioOnlyPlayabilityRenderer: !!grant, audioOnlyAllowed: grant?.audioOnlyAvailability === 'FEATURE_AVAILABILITY_ALLOWED',
-    liveStreamability: !!data.playabilityStatus?.liveStreamability, live: live(data),
+    liveStreamability: !!data.playabilityStatus?.liveStreamability, live: broadcast,
     drmParams: !!media?.drmParams, requiredHeaders: count(media?.requiredHeaders),
     tracksWithHeaders: audio.filter(f => count(f.headers) || count(f.requiredHeaders)).length,
     streamingData: !!media, adaptiveFormats: adaptive.length, formats: regular.length, audio: audio.length,
     direct: delivery.filter(d => typeof d !== 'number').length, cipher: delivery.filter(d => d === Issue.Cipher).length,
+    unpacked: delivery.filter(d => typeof d !== 'number' && d.unpacked).length,
     invalidEnvelope: delivery.filter(d => d === Issue.InvalidEnvelope).length,
     signedAudio: delivery.filter(d => typeof d !== 'number' && d.signedAudio).length,
     drm: audio.filter(licensed).length, licenseInfos: count(media?.licenseInfos),
-    ...advertising(data), serverAbrStreamingUrl: !!media?.serverAbrStreamingUrl,
+    ...ads, serverAbrStreamingUrl: !!media?.serverAbrStreamingUrl,
     hlsManifestUrl: !!media?.hlsManifestUrl, dashManifestUrl: !!media?.dashManifestUrl
   }
   let gate: Issue | 0 = 0

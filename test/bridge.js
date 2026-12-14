@@ -72,11 +72,15 @@ function asyncBridge(name, key, args) {
       response = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } }
     } else if (finiteVideo && init.url.includes('/player?')) {
       const url = 'https://test.googlevideo.com/videoplayback?mime=audio%2Fmp4&expire=' + (Math.floor(Date.now()/1000) + 3600)
+      const bound = url + '&itag=140&id=test&sparams=id%2Cexpire%2Citag%2Cmime'
+      const signatureCipher = body.videoId === 'b1234567890'
+        ? 'url=' + encodeURIComponent(bound) + '&s=' + encodeURIComponent(sampleEnvelope.wire) + '&sp=sig'
+        : 'url=' + encodeURIComponent(url) + '&sig=ready&sp=sig'
       response = {
         videoDetails: { videoId: body.videoId, lengthSeconds: '180' },
         playabilityStatus: { status: 'OK', liveStreamability: { liveStreamabilityRenderer: { pollDelayMs: 1000 } } },
         streamingData: { adaptiveFormats: [{ mimeType: 'audio/mp4', itag: 140, bitrate: 128000,
-          signatureCipher: 'url=' + encodeURIComponent(url) + '&sig=ready&sp=sig' }] }
+          signatureCipher }] }
       }
     } else if (blockedPlayer && init.url.includes('/player?')) {
       response = { playabilityStatus: { status: 'OK' }, adSlots: [{}], streamingData: { adaptiveFormats: [
@@ -203,6 +207,8 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
       if (prompts !== 1 || fresh.format !== 'm4a') throw Error('verification handoff')
       challenge = false
     }
+    const decoded = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'b1234567890' }, 'higher'])
+    if (!decoded.url.endsWith('&sig=' + encodeURIComponent(sampleEnvelope.signature))) throw Error('media envelope')
     finiteVideo = false
     if (android) {
       const sent = new Promise(resolve => { searchSent = resolve })
