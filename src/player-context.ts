@@ -30,9 +30,20 @@ export function advertising(data: Raw) {
   const adSlots = entries(data.adSlots), adPlacements = entries(data.adPlacements), playerAds = entries(data.playerAds)
   const inactive = rows(data.playerAds).filter(inactiveAd).length
   const forecasts = rows(data.adPlacements).filter(emptyForecast).length
-  const filled = rows(data.adSlots).filter(entry => !!entry.adSlotRenderer?.fulfilledLayout).length
+  // An in-stream creative and its controls are separate, fulfilled slots.
+  // Neither count tells us what the official player actually displayed.
+  const layouts = rows(data.adSlots).map(entry => {
+    const slot = entry.adSlotRenderer
+    return slot?.fulfillmentContent?.fulfilledLayout ?? slot?.fulfilledLayout
+  }).filter(Boolean)
+  const instream = layouts.filter(layout => {
+    const renderer = layout.playerBytesAdLayoutRenderer
+    return renderer?.renderingContent?.instreamVideoAdRenderer || renderer?.instreamVideoAdRenderer
+  }).length
+  const overlays = layouts.filter(layout =>
+    layout.inPlayerAdLayoutRenderer?.renderingContent?.instreamAdPlayerOverlayRenderer).length
   const breaks = rows(data.adPlacements).filter(entry => !!entry.adPlacementRenderer?.renderer?.adBreakServiceRenderer).length
-  return { adSlots, adPlacements, playerAds, inactive, forecasts, filled, breaks,
+  return { adSlots, adPlacements, playerAds, inactive, forecasts, filled: layouts.length, instream, overlays, breaks,
     needsAdPlayer: !!(adSlots || adPlacements > forecasts || playerAds > inactive || entries(data.adBreaks)) }
 }
 

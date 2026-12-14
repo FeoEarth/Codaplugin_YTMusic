@@ -201,6 +201,8 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     }
     const command = choices[0].restriction.match(/ytopen[0-9]{6}/)?.[0]
     if (!command || opened) throw Error('external intent missing')
+    const suggested = await invoke('search@1', 'suggestions', ['ytopen', 5])
+    if (suggested.length !== 1 || suggested[0] !== command || opened) throw Error('external hint')
     await invoke('search@1', 'searchSongs', [command, 2, 0])
     await invoke('search@1', 'searchSongs', [command, 2, 0])
     if (opened !== 1) throw Error('incorrect handoff count')

@@ -25,6 +25,18 @@ export function officialPlayer(api: Client) {
     } catch { return '' }
   }
 
+  // Complete only one unambiguous, unexpired offer. Typing a prefix
+  // never consumes a command or launches a browser.
+  function complete(input: string): string[] {
+    api.check()
+    const now = Date.now()
+    const matches = []
+    for (const [key, item] of pending) {
+      if (item.until > now && key.startsWith(input) && key !== input) matches.push(key)
+    }
+    return matches.length === 1 ? matches : []
+  }
+
   async function open(key: string) {
     api.check()
     const item = pending.get(key)
@@ -40,7 +52,7 @@ export function officialPlayer(api: Client) {
     }
     api.check()
   }
-  return { offer, open }
+  return { offer, open, complete }
 }
 
 export type OfficialPlayer = ReturnType<typeof officialPlayer>

@@ -190,3 +190,40 @@ test('same-video play button params are transient, never taken from suggestion, 
   assert.equal(await player(), undefined)
   assert.doesNotMatch(JSON.stringify(app.logs), /private-/)
 })
+
+test('local ytopen completion is unique, session-scoped and never launches a page by itself', async () => {
+  const opened = []
+  let now = Date.now()
+  const clock = class extends Date { static now() { return now } }
+  const app = host(c => reply({ ...blocked, videoDetails: { videoId: c.json.videoId } }),
+    { platform: 'android', openExternal: async url => opened.push(url), clock })
+  const search = app.caps['search@1']
+  const choices = app.caps['playback.audio@1']
+  const offer = async id => (await choices.qualityOptions({ id }))[0].restriction.match(/ytopen\d{6}/)[0]
+  assert.equal((await search.suggestions('ytopen', 4)).length, 0)
+  const one = await offer(id)
+  assert.deepEqual([...(await search.suggestions(' YTOPEN ', 4))], [one])
+  assert.deepEqual([...(await search.suggestions(one.slice(0, -1), 4))], [one])
+  for (const query of [one, 'video: ' + one, '影片：ytopen']) {
+    assert.equal((await search.suggestions(query, 5)).length, 0)
+  }
+  assert.equal((await search.suggestions('ytopen', 0)).length, 0)
+  await search.searchSongs('video: ' + one, 5, 0)
+  await search.searchSongs('ytopen', 5, 0)
+  assert.equal(app.calls.length, 1)
+  const two = await offer('12345678901')
+  assert.equal((await search.suggestions('ytopen', 5)).length, 0)
+  assert.equal(opened.length, 0)
+  await search.searchSongs(one, 5, 0)
+  assert.deepEqual(opened, ['https://music.youtube.com/watch?v=' + id])
+  assert.deepEqual([...(await search.suggestions('ytopen', 5))], [two])
+  now += 301000
+  assert.equal((await search.suggestions('ytopen', 5)).length, 0)
+  assert.equal(app.calls.length, 2)
+  await offer(id)
+  await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private-a', sid: 'private-b' })
+  assert.equal((await app.caps['search@1'].suggestions('ytopen', 5)).length, 0)
+  await assert.rejects(search.suggestions('ytopen', 5), e => e.code === 'cancelled')
+  assert.ok(app.calls.every(c => c.path === 'player'))
+  assert.doesNotMatch(JSON.stringify(app.logs), /ytopen|private|abcdefghijk|https:/)
+})

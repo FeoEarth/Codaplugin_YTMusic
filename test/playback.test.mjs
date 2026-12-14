@@ -643,3 +643,30 @@ test('unsupported or malformed layouts, missing covered fields and mismatched me
   ]) await denied(appFor(player([{ ...track, signatureCipher: replace(track.signatureCipher) }])), 922)
   await denied(appFor(player([{ ...track, itag: 141 }])), 928)
 })
+
+test('fulfilled WEB_REMIX layouts count in-stream content and overlay slots separately without exposing their data', async () => {
+  const slot = fulfilledLayout => ({ adSlotRenderer: { fulfillmentContent: { fulfilledLayout } } })
+  const adSlots = [
+    slot({ playerBytesAdLayoutRenderer: { renderingContent: {
+      instreamVideoAdRenderer: { playerVars: 'private-vars', pings: { skipPings: ['private-value'] } }
+    } } }),
+    slot({ inPlayerAdLayoutRenderer: { renderingContent: {
+      instreamAdPlayerOverlayRenderer: { skipOrPreviewRenderer: { adPreviewRenderer: {} } }
+    } } })
+  ]
+  for (const [format, code] of [[signed, 923], [aac(), 920]]) {
+    const app = appFor(player([format], { adSlots }), 'android')
+    await assert.rejects(source(app), e => {
+      const fields = e.details.structure
+      assert.equal(e.details.code, code)
+      assert.equal(fields.adSlots, 2)
+      assert.equal(fields.filled, 2)
+      assert.equal(fields.instream, 1)
+      assert.equal(fields.overlays, 1)
+      assert.equal(fields.needsAdPlayer, true)
+      safe(app, e.details, e.message)
+      return true
+    })
+    assert.equal(app.calls.length, 1)
+  }
+})

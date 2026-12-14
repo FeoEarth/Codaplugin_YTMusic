@@ -68,7 +68,7 @@ export function search(api: Client, official: OfficialPlayer): Capabilities {
       }
       const video = videoPrefix.test(term)
       const text = term.replace(videoPrefix, '').trim()
-      if (!text || video && kind !== 'songs') return page<Item>([], 0, 0)
+      if (!text || command.test(text) || video && kind !== 'songs') return page<Item>([], 0, 0)
       if (serviceLink.test(text)) {
         const id = linkId(text)
         if (!id || offset !== 0 || kind !== 'songs') return page<Item>([], 0, 0)
@@ -104,7 +104,8 @@ export function search(api: Client, official: OfficialPlayer): Capabilities {
       searchArtists: query('artists'), searchPlaylists: query('playlists'),
       async suggestions(keyword, limit) {
         const input = keyword.trim().replace(videoPrefix, '').trim()
-        if (!input || limit <= 0 || command.test(input) || serviceLink.test(input)) return []
+        if (!input || limit <= 0 || serviceLink.test(input)) return []
+        if (command.test(input)) return videoPrefix.test(keyword.trim()) ? [] : official.complete(input.toLowerCase())
         const prefix = videoPrefix.test(keyword.trim()) ? 'video: ' : ''
         const d = await api.read('music/get_search_suggestions', { input }, { deadline: Date.now() + 7500 })
         if (!Array.isArray(d.contents)) api.fail('invalid-response')
