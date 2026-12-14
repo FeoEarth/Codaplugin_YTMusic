@@ -1,10 +1,12 @@
-# YouTube Music 1.2.7 候选 B播放与实测
+# YouTube Music 1.2.7 候选 C 播放与实测
 
 ## 如何试听
 
+Android 覆盖安装后，在「权限管理 → 高级网络设置 → 网络权限」单独打开 `*.googlevideo.com` 并保存。保留原有播放和登录设置。无需开启「所有公网域名」，无需退出登录。
+
 1. 在 Coda 里选择 YouTube Music 搜索歌曲。输入 `video: 关键词`、`视频：关键词`、`影片：關鍵字` 或 `mv: 关键词` 可以直接搜索音乐视频。也能粘贴 HTTPS 格式的 YouTube Music 或 YouTube `watch` 链接、`youtu.be` 短链。插件仅拿视频 ID 向 Music 查询，分享参数不参与请求。
 2. 选择你想听的版本。普通搜索优先保留歌曲结果，服务明确返回无结果页时才补查视频。视频结果来自 YouTube Music 的视频目录，能搜到不保证能在设备或地区播放。插件不会把封面相似的其他版本替换进队列。
-3. 在音质列表查看限制说明。若看到 `ytopen` 加六位数字，选中同一平台，把完整指令输入歌曲搜索。系统会打开这首歌的官方播放页。Android 可能要求确认。若出现「跳过」按钮，可按页面提示手动点击，其他广告由官方播放器处理。
+3. 在音质列表查看限制说明。Android 取流失败时也可能在短提示中看到指令。若看到 `ytopen` 加六位数字，选中同一平台，把完整指令输入歌曲搜索。系统会打开这首歌的官方播放页。Android 可能要求确认。若出现「跳过」按钮，可按页面提示手动点击，其他广告由官方播放器处理。
 4. 这是一次外部打开操作，搜索本身不返回虚构的歌曲。浏览器或官方 App 使用自己的登录状态。Coda 不控制其播放，也不代为上报。若宿主没有展示指令、切换了运行实例或未将搜索交给插件，可直接使用官方客户端或在 Coda 换源。
 
 指令仅在当前会话内保留五分钟，一次有效，最多同时保留 16 条。它只对应提示所属视频，不能接受任意外部网址。搜索建议、自动匹配、预加载和重复取流都不打开浏览器。宿主可能保存搜索历史。切换账号后旧指令失效。
@@ -21,9 +23,9 @@
 
 | 身份 | 真实观测 | 仍需验证 |
 | --- | --- | --- |
-| 游客，云端 | Android 和 Apple 选档分别发出 5 次和 8 次查询。各选出 3 个媒体地址。6 次读取都在 HTTPS 隧道建立前收到 `CONNECT 403` | 未向 CDN 完成 HTTP 请求，无音频字节、PCM 或设备声音 |
+| 游客，云端 | 候选 C 的 Android 选档发出 6 次查询，Apple 选档 10 次。各有一次媒体请求在 HTTPS 隧道阶段收到 `CONNECT 403` | 未向 CDN 完成 HTTP 请求，无音频字节、PCM 或设备声音 |
 | 游客，SG | 校验候选包后读取 12 条公开视频搜索结果。第一条视频带搜索会话请求，HTTP 200，`LOGIN_REQUIRED` 且明确提示需要人机验证。插件触发 `913` 提示后测试停止 | 无媒体地址。测试使用命令行桥接，未见真实 WebView 或扬声器输出 |
-| 免费账号 | 1.2.6 真机日志有 9 次失败。1.2.7 候选 A 真机 6 次失败，`922` 和 `923` 各 3 次 | 候选 B 实际出声待验证 |
+| 免费账号 | 候选 B 取流 8 次，5 次 `923`，3 次插件返回地址但宿主报 `io`。截图确认至少一次 CDN HTTP 403，无声音 | 候选 C 需在同一设备核实媒体读取、解码及出声 |
 | Premium | 没有使用真实会员账号 | 账号、媒体读取、解码与出声均待验。会员标记不能代替曲目授权 |
 
 用户的 1.2.6 与候选 A 取流记录都走到了播放状态检查之后的音频交付阶段，没有证据指向 `913`。游客对照中另有四首歌共 16 条独立音轨带 `s` 和 `lsig`，没有完成的媒体签名。`lsig` 不能代替媒体签名。另有已签名的公开视频，可以进入地址选择阶段。结果随曲目、账号、地区和时间变化。
@@ -32,7 +34,7 @@
 
 ## 处理规则
 
-| 条件 | 1.2.7 候选 B的处理 |
+| 条件 | 1.2.7 候选 C 的处理 |
 | --- | --- |
 | 播放状态 | 使用当前身份及 `WEB_REMIX` 的纯音频请求。同一视频的主入口或播放按钮返回 `playerParams` 时，按平台含义传给 `player.params`，仅保留在该会话内两分钟，最多 96 项。拒绝登录失效、身份降为游客、地区或年龄限制、视频不符等情况。只有明确的会员拒绝归为 `911` |
 | 直播 | 真实直播、即将开始、流式地址及分段格式单独处理。有固定时长的点播也可能带 `liveStreamabilityRenderer` 的轮询和结束画面字段，仅凭这些字段不再报 `918` |
@@ -53,6 +55,14 @@
 
 一次真实游客响应对照确认有一条公开视频从候选 A 的 `922` 变为候选 B 的 Opus 地址。此次检查停在媒体连接阶段，不能据此推断播放成功率。候选 B 仍将 `923` 的广告交互留在官方播放器。
 
+## 从播放查询到媒体读取
+
+在 6 条真实游客响应中抽查每条首个独立音轨，均为 `WEB_REMIX` 已签名地址，均未附 `cver` 和 `cpn`。样本包括需要广告的内容，结构统计不代表有播放权。候选 C 参照 [YouTube.js 的版本字段](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/Player.ts#L206-L227)与[媒体读取](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/utils/FormatUtils.ts#L38)，只对通过检查、签名绑定音轨的 Music 地址补齐缺少且未受签名保护的字段。沿用查询时的客户端版本，并为该次交付生成随机播放编号。已有字段、签名覆盖范围、原始查询顺序和 `n` 保持原样。宿主实际发送开始事件时才按原规则上报，使用本次交付的编号。
+
+Android 的播放查询和媒体预读使用与宿主音频读取相同的 `Coda Android` 标识。音质查询不预读。取流才向同一 HTTPS 地址请求第 0 至 4095 字节，不携带 Cookie 或授权头。检查状态、返回区间、已知总长度及 MP4 或 WebM 文件头。收到 200 或 206 但字节不符时，至多再检查一个同档位的不同容器。401、403、网络失败和宿主拒绝都不会触发这种回退。单个播放响应只短暂复用已完成的检查结果，最多 10 秒，切换账号立即隔离。Apple 端不预读。
+
+[Metrolist 使用的 InnerTubeX 客户端表](https://github.com/MetrolistGroup/innertubex/blob/96a4731632ef132eee52c8bdfd028c2dd62e194a/src/commonMain/kotlin/com/metrolist/innertubex/extraction/strategy/PlaybackClientCatalog.kt#L274-L286)将 `WEB_REMIX` 的播放查询与 Google Video 媒体请求分开。其[媒体证明规则](https://github.com/MetrolistGroup/innertubex/blob/96a4731632ef132eee52c8bdfd028c2dd62e194a/src/commonMain/kotlin/com/metrolist/innertubex/extraction/strategy/PlaybackClientCatalog.kt#L41-L48)要求与视频绑定的来源证明，会员有时适用不同规则。这是第三方实现的判断。现有 SDK 没有为插件签发该证明或移交官方播放器会话的接口。插件不生成或借用证明。新增的网络权限、播放编号、登录状态和已完成的媒体签名都不能代替服务端授权。单凭 403 无法判断具体缺少哪项条件，也无法确定有无会员或人机验证要求。
+
 ## 播放器与宿主对照
 
 - [YouTube.js 的 Music 客户端](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/clients/Music.ts)和[播放器](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/Player.ts)区分播放上下文、格式和签名。[WatchEndpoint](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/parser/classes/endpoints/WatchEndpoint.ts) 展示了播放参数的映射。[ytmusicapi 的版本提示](https://github.com/sigma67/ytmusicapi/blob/28e00ddc0fffb69d65656d18af35845d656b3096/ytmusicapi/mixins/browsing.py) 允许传入实际时间戳。插件不下载或执行播放器代码。参考 [InnerTubeX](https://github.com/MetrolistGroup/innertubex/tree/96a4731632ef132eee52c8bdfd028c2dd62e194a) 和 [QuackJS](https://github.com/MetrolistGroup/quackjs/tree/055a1cef047c97db3687ce433b51453380fab1f4) 的分层方式，未引入解释器。
@@ -70,6 +80,6 @@ YTM_PLATFORM=ios npm run live:playback
 YTM_PLATFORM=macos npm run live:playback -- --play
 ```
 
-脚本只用游客模式，最多检查 12 条，尝试最多 3 个可交付媒体地址。遇到服务登录、验证、地区或权限拒绝时停止。对媒体非空读取、音频解码和 ffplay 完成分别计数。每次请求前 512 KiB，限制响应大小，不跟随重定向。在内存中解码最多 3 秒，至少得到 2 秒非全零单声道 PCM 才判解码成功。`--play` 还要求本机 ffplay 正常结束。输出只含状态、格式、耗时、数量和布尔标记。退出码 1 表示工具或接口异常，2 表示本轮未完成解码或播放。此命令不验证手机扬声器、宿主控制或账号权益。
+脚本只用游客模式，最多检查 12 条，尝试最多 3 个可交付媒体地址。遇到服务登录、验证、地区或权限拒绝时停止。对媒体非空读取、音频解码和 ffplay 完成分别计数。Android 先通过插件请求前 4 KiB。拿到描述后，脚本另行请求前 512 KiB，限制响应大小，不跟随重定向。在内存中解码最多 3 秒，至少得到 2 秒非全零单声道 PCM 才判解码成功。`--play` 还要求本机 ffplay 正常结束。输出只含状态、格式、耗时、数量和布尔标记。退出码 1 表示工具或接口异常，2 表示本轮未完成解码或播放。此命令不验证手机扬声器、宿主控制或账号权益。
 
 真机请选择 YouTube Music 实际音源，排除已缓存文件和其他平台换源。先在游客模式试公开视频，再用已有免费账号核对同一版本、同一音质。若有 Premium 可自愿复核。请分开记录是否实际出声、能否拖动和换档、官方页面是否能打开及宿主换源结果。反馈只需设备、版本、业务码、HTTP 状态和大致耗时。请勿发送账号、指令、链接或完整响应。
