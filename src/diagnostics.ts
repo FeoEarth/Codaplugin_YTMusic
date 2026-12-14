@@ -57,15 +57,34 @@ const reasonNumber: Record<AuthIssue, number> = {
   'network': 23, 'permission-denied': 24, 'rate-limited': 25, 'region-blocked': 26, 'timeout': 27
 }
 
+type Structure = Record<string, number | boolean>
+
+// Android exports one three-digit business code and filters script text.
+// A group of four encodes a known structure, multiplicity and login signal.
+// Preserve 736 for an empty/unrecognized response without these markers.
+function channelCode(shape: Structure) {
+  if (shape.incomplete) return shape.signedIn ? 899 : 898
+  const counts = [
+    shape.signInEndpoint, shape.messageRenderer, shape.accountItemSectionRenderer,
+    shape.accountSectionListRenderer, shape.channelSwitcherPageRenderer, shape.multiPageMenuRenderer,
+    shape.selectText, Number(shape.onResponseReceivedActions || 0) + Number(shape.onResponseReceivedCommands || 0) +
+      Number(shape.onResponseReceivedEndpoints || 0),
+    shape.actions, shape.contents, shape.otherRenderer, shape.responseContext
+  ]
+  const group = counts.findIndex(count => !!count)
+  return group < 0 ? 736 : 850 + group * 4 + (Number(counts[group]) > 1 ? 2 : 0) + (shape.signedIn ? 1 : 0)
+}
+
 export function rejectAuth(coda: Coda, stage: AuthenticationStage, reason: AuthIssue,
-  http?: number, api?: unknown, saved = false): never {
+  http?: number, api?: unknown, saved = false, structure?: Structure): never {
   const status = statusCode(http)
   const apiStatus = api === 'UNAUTHENTICATED' || api === 'PERMISSION_DENIED' ? api : statusCode(api)
-  const code = stageNumber[stage] + reasonNumber[reason]
-  const details = { code, stage, reason, ...(status && { status }), ...(apiStatus && { apiStatus }) }
+  const code = reason === 'channel-list' && structure ? channelCode(structure) : stageNumber[stage] + reasonNumber[reason]
+  const details = { code, stage, reason, ...(status && { status }), ...(apiStatus && { apiStatus }), ...(structure && { structure }) }
   const location = [stage, status, apiStatus].filter(Boolean).join('/')
   const message = '[' + location + '] ' + coda.i18n.text(reason)
   coda.log.warn('YTM auth', stage, reason, status ?? '-', apiStatus ?? '-')
+  if (structure) coda.log.warn('YTM structure', stage, JSON.stringify(structure))
   // The Android bridge discards custom logs. Surface only first-login failures,
   // never background checks or cancellations, through the supported UI API.
   if (!saved && String(coda.device.platform) === 'android') {

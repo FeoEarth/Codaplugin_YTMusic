@@ -12,7 +12,7 @@ test('ZIP, exact permission set, subscription and update SHA-256', () => {
   assert.equal(manifest.main, 'index.js')
   assert.equal(version, read('package.json').version)
   assert.deepEqual(manifest.permissions, ['net', 'ui.web'])
-  assert.deepEqual(manifest.hosts.sort(), ['music.youtube.com', 'oauth2.googleapis.com', 's.youtube.com', 'youtube.com', 'youtubei.googleapis.com'])
+  assert.deepEqual(manifest.hosts.sort(), ['music.youtube.com', 'oauth2.googleapis.com', 's.youtube.com', 'www.youtube.com', 'youtube.com', 'youtubei.googleapis.com'])
   const locales = readdirSync('locales').map(n => 'locales/' + n)
   assert.deepEqual(Object.keys(archive).sort(), ['LICENSE', 'THIRD_PARTY.md', 'index.js', 'plugin.json', ...locales].sort())
   const table = JSON.parse(file('locales/en.json'))

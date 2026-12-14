@@ -4,7 +4,7 @@ import { type Raw, errorCode } from './tree'
 
 export type Credentials = Record<string, string>
 export type CookieLogin = {
-  kind: 'cookie', userid: string, cookie: string, secret: string, authUser: string, visitor?: string
+  kind: 'cookie', userid: string, cookie: string, secret: string, authUser: string, visitor?: string, parentDomain: boolean
 }
 
 const pairs = [
@@ -55,7 +55,9 @@ export function cookieLogin(coda: Coda, credentials: Credentials): CookieLogin {
   }
   const cookie = parts.join('; ')
   if (cookie.length > maxCookieBytes) fail(coda, 'auth-required')
-  return { kind, userid, authUser, secret: api, cookie, visitor: visitorId(credentials.visitor) }
+  // Older saved sessions did not record the domain. Never widen their scope.
+  return { kind, userid, authUser, secret: api, cookie, visitor: visitorId(credentials.visitor),
+    parentDomain: credentials.cookieScope === 'youtube.com' }
 }
 
 function youtube(c: Raw) {
@@ -100,6 +102,8 @@ export function selectCookies(coda: Coda, input: Cookie[], fromFile: boolean, au
     const sameScope = (row: Raw) => row.domain === api.domain && row.storeId === api.storeId
     if (!sameScope(sid)) invalid(true)
     const credentials: Credentials = { kind: 'cookie', pair, api: api.value, sid: sid.value, authUser: String(authUser) }
+    // Every retained companion must match this pair's exact domain and store.
+    if (/^\.?youtube\.com$/i.test(api.domain)) credentials.cookieScope = 'youtube.com'
     const extra: Credentials = {}
     for (const [key, row] of values) {
       if (key === pair || key === name) continue

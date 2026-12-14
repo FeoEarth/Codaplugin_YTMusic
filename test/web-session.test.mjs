@@ -36,7 +36,8 @@ function privateLogs(app, error) {
 async function failed(app, code, stage, reason, status, apiStatus) {
   await assert.rejects(app.auth.webLogin(), e => {
     assert.equal(e.code, code)
-    const { code: diagnostic, ...fields } = e.details
+    const { code: diagnostic, structure, ...fields } = e.details
+    if (structure) assert.ok(Object.values(structure).every(v => typeof v === 'boolean' || Number.isInteger(v)))
     assert.ok(Number.isInteger(diagnostic) && diagnostic >= 600 && diagnostic <= 807)
     assert.deepEqual(fields, { stage, reason, ...(status && { status }), ...(apiStatus && { apiStatus }) })
     assert.ok(app.logs.some(row => row[0] === 'YTM auth' && row[1] === stage && row[2] === reason))
@@ -426,4 +427,132 @@ test('a tokenless selected row requires two signed-in server identity confirmati
     assert.equal(rejected.calls.length, 3)
     privateLogs(rejected)
   }
+})
+
+test('the Music menu and library surround a WEB channel switcher with its own origin-bound signature', async () => {
+  const www = 'https://www.youtube.com'
+  const app = setup({
+    [menu]: { ...active(), responseContext: { ...signed, visitorData: 'private-music' } },
+    [list]: c => {
+      const h = c.headers, b = c.json
+      const t = h.Authorization.match(/^SAPISIDHASH (\d+)_/)?.[1]
+      const hash = createHash('sha1').update(t + ' secret-SAPISID ' + www).digest('hex')
+      if (new URL(c.url).origin !== www || h.Origin !== www || h['X-Origin'] !== www ||
+          h.Referer !== www + '/' || h.Authorization !== 'SAPISIDHASH ' + t + '_' + hash ||
+          h['X-YouTube-Client-Name'] !== '1' || h['X-Goog-AuthUser'] !== '2' ||
+          h['X-YouTube-Client-Version'] !== b.context.client.clientVersion ||
+          b.context.client.clientName !== 'WEB' || !/^2\.\d{8}\./.test(b.context.client.clientVersion) ||
+          b.requestType !== 'ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER' ||
+          b.callCircumstance !== 'SWITCHING_USERS_FULL') return reply({ responseContext: signed, selectText: {} })
+      return reply({ responseContext: { ...signed, visitorData: 'private-www' },
+        onResponseReceivedActions: channelList(channel('||private-account')).actions })
+    }
+  })
+  const { credentials } = await app.auth.webLogin()
+  assert.equal(credentials.cookieScope, 'youtube.com')
+  assert.equal((await app.auth.getProfile(credentials)).userId, credentials.userid)
+  assert.deepEqual(app.calls.map(c => c.path), ['/', menu, list, 'browse', menu, list])
+  for (const c of app.calls) {
+    assert.equal(c.cookies, false)
+    assert.equal(c.redirect, 'error')
+    assert.equal(new URL(c.url).origin, c.path === list ? www : origin)
+    if (c.path === '/') continue
+    assert.equal(c.json.context.client.clientName, c.path === list ? 'WEB' : 'WEB_REMIX')
+    assert.equal(c.json.context.user.onBehalfOfUser, undefined)
+    assert.equal(c.headers['X-Goog-AuthUser'], '2')
+    assert.doesNotMatch(JSON.stringify(c), /private-www|private-account/)
+  }
+  assert.equal(app.calls[3].json.browseId, 'FEmusic_liked_playlists')
+  assert.equal(app.calls[3].headers['X-Goog-Visitor-Id'], 'private-music')
+  privateLogs(app)
+})
+
+test('music-only and legacy cookies never travel to a sibling domain, even during profile checks', async () => {
+  const app = setup({ [menu]: active(), [list]: channelList({ ...noHandle, isSelected: true, channelHandle: '@test' }) },
+    { cookies: pair.map(row => ({ ...row, domain: 'music.youtube.com', hostOnly: true })) })
+  const { credentials } = await app.auth.webLogin()
+  assert.equal(credentials.cookieScope, undefined)
+  for (const cookieScope of [undefined, 'other.example', '.youtube.com']) {
+    assert.equal((await app.auth.getProfile({ ...credentials, cookieScope })).userId, '@test')
+  }
+  for (const c of app.calls) {
+    assert.equal(new URL(c.url).origin, origin)
+    if (c.path === list) {
+      assert.equal(c.headers.Origin, origin)
+      assert.equal(c.json.context.client.clientName, 'WEB')
+    }
+  }
+  privateLogs(app)
+})
+
+test('switcher response wrappers accept only known item renderers and preserve every disagreement', async () => {
+  const item = { ...channel('||private-personal'), channelHandle: '@selected' }
+  const wrapper = { accountItemSectionRenderer: { contents: [{ accountItem: item }] } }
+  for (const data of [wrapper, { onResponseReceivedEndpoints: [wrapper] }, { onResponseReceivedCommands: [wrapper] },
+    { updateChannelSwitcherPageAction: channelList(item).actions[0].updateChannelSwitcherPageAction },
+    { continuationContents: { accountItemRenderer: item } }]) {
+    const app = setup({ [menu]: { onResponseReceivedCommands: active().actions }, [list]: data })
+    assert.equal((await app.auth.webLogin()).credentials.userid, '@selected')
+    assert.equal(app.calls.at(-1).json.browseId, 'FEmusic_liked_playlists')
+    privateLogs(app)
+  }
+  for (const data of [{ actions: [], unrelated: wrapper }, { responseContext: wrapper }, { trackingParams: wrapper },
+    { actions: [item] }, { ...channelList(item), onResponseReceivedCommands: [
+      { accountItem: { ...item, channelHandle: '@private-other' } }
+    ] }, { ...channelList(item), contents: [{ accountItem: null }] }]) {
+    const app = setup({ [menu]: active(), [list]: data })
+    await assert.rejects(app.auth.webLogin(), e => ['channel-list', 'identity-conflict'].includes(e.details.reason))
+    assert.equal(app.calls.length, 3)
+    privateLogs(app)
+  }
+})
+
+test('channel-list export encodes only known response shapes, counts and sign-in flags', async () => {
+  const secret = 'private-hidden'
+  for (const [payload, code] of [
+    [{ actions: [] }, 736],
+    [{ accountItemRenderer: null }, 898],
+    [{ accountItem: null, responseContext: signed }, 899],
+    [{ selectText: secret }, 874],
+    [{ selectText: secret, responseContext: signed }, 875],
+    [{ actions: [{}, {}], responseContext: signed }, 885],
+    [{ actions: [{ channelSwitcherPageRenderer: { contents: [] } }] }, 866],
+    [{ contents: [{ accountItemSectionRenderer: {} }, { accountItemSectionRenderer: {} }] }, 860],
+    [{ onResponseReceivedEndpoints: [{ [secret + 'Renderer']: secret }] }, 878],
+    [{ responseContext: signed }, 895],
+    [{ [secret + 'Renderer']: { accountItemRenderer: channel(secret) } }, 890]
+  ]) {
+    const app = setup({ [menu]: active(), [list]: payload })
+    await assert.rejects(app.auth.webLogin(), e => {
+      assert.equal(e.details.code, code)
+      assert.equal(e.details.reason, 'channel-list')
+      assert.equal(e.details.structure.rows, 0)
+      assert.equal(e.details.structure.selected, 0)
+      assert.ok(Object.values(e.details.structure).every(n => typeof n === 'boolean' || Number.isInteger(n)))
+      privateLogs(app, e)
+      return true
+    })
+    assert.equal(app.calls.length, 3)
+    privateLogs(app)
+  }
+  const app = setup({ [menu]: active(), [list]: { ...guest, selectText: secret } })
+  await assert.rejects(app.auth.webLogin(), e => e.details.code === 728)
+  privateLogs(app)
+})
+
+test('a switcher-only identity hint can veto a library mismatch but cannot identify a tokenless account', async () => {
+  const row = { ...noHandle, isSelected: true }
+  const routes = {
+    [menu]: active(),
+    [list]: { ...channelList({ ...row, channelHandle: '@selected' }), responseContext: contextFor('||private-one') },
+    browse: { ...library, responseContext: contextFor('||private-two') }
+  }
+  const mismatch = setup(routes)
+  await assert.rejects(mismatch.auth.webLogin(), e => e.details.code === 769)
+  assert.equal(mismatch.calls.length, 4)
+  const unknown = setup({ ...routes, [list]: { ...channelList(row), responseContext: contextFor('||private-one') } })
+  await assert.rejects(unknown.auth.webLogin(), e => e.details.code === 733)
+  assert.equal(unknown.calls.length, 3)
+  privateLogs(mismatch)
+  privateLogs(unknown)
 })

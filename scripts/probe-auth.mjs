@@ -6,8 +6,9 @@ function check(name, url, body, predicate, limited = false) {
   const args = ['-q', '--silent', '--max-time', '12', '--max-filesize', '4000000', '--proto', '=https', '-w', '\n%{http_code}']
   if (typeof body === 'string') args.push('--data', body)
   if (body && typeof body === 'object') {
-    args.push('-H', 'Content-Type: application/json', '-H', 'Origin: https://music.youtube.com',
-      '-H', 'X-YouTube-Client-Name: 67', '-H', 'X-YouTube-Client-Version: ' + body.context.client.clientVersion,
+    const web = body.context.client.clientName === 'WEB'
+    args.push('-H', 'Content-Type: application/json', '-H', 'Origin: https://' + (web ? 'www' : 'music') + '.youtube.com',
+      '-H', 'X-YouTube-Client-Name: ' + (web ? '1' : '67'), '-H', 'X-YouTube-Client-Version: ' + body.context.client.clientVersion,
       '--data-binary', JSON.stringify(body))
   }
   let status = 0
@@ -42,6 +43,21 @@ for (const origin of ['youtubei.googleapis.com', 'music.youtube.com']) {
         (d.responseContext?.mainAppWebResponseContext?.loggedOut === true ||
         d.responseContext?.serviceTrackingParams?.some(x => x.service === 'GFEEDBACK' &&
           x.params?.some(p => p.key === 'logged_in' && p.value === '0')))), origin === 'music.youtube.com')
+  }
+}
+// Compare the two client contexts without any user data or credentials.
+// A successful HTTP status is insufficient. Require an explicit guest marker.
+for (const web of [true, false]) {
+  const client = web ? { clientName: 'WEB', hl: 'en', clientVersion: '2.' + clientVersion.slice(2, 10) + '.00.00' } : context.client
+  for (const domain of ['youtubei.googleapis.com', web ? 'www.youtube.com' : 'music.youtube.com']) {
+    check('anonymous ' + domain + ' switcher ' + client.clientName,
+      'https://' + domain + '/youtubei/v1/account/accounts_list?prettyPrint=false', {
+        context: { client, user: {} }, requestType: 'ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER',
+        callCircumstance: 'SWITCHING_USERS_FULL'
+      }, (s, d) => s === 401 || s === 403 || (s === 200 && !JSON.stringify(d).includes('accountItem') &&
+        (d.responseContext?.mainAppWebResponseContext?.loggedOut === true ||
+        d.responseContext?.serviceTrackingParams?.some(x => x.service === 'GFEEDBACK' &&
+          x.params?.some(p => p.key === 'logged_in' && p.value === '0')))), domain !== 'youtubei.googleapis.com')
   }
 }
 process.exitCode = failures ? 1 : 0

@@ -1,5 +1,5 @@
 import type { Profile } from '../sdk/coda'
-import { accountIds, accountItems, activeHeaders, responseKey } from './account'
+import { accountIds, accountItems, accountRenderers, responseKey } from './account'
 import { type Client, signedIn } from './client'
 import { type AuthIssue, rejectAuth, trace } from './diagnostics'
 import { shelf } from './pages'
@@ -41,11 +41,12 @@ async function verify(api: Client, stage: Stage, initial: boolean) {
 // relocated account renderers. A single listed row alone never proves selection.
 async function currentChannel(api: Client, initial: boolean, activeName: string, contextKey: string, signedMenuKey: string) {
   const { data, status } = await verify(api, 'channel', initial)
-  const fail = (reason: AuthIssue): never => rejectAuth(api.coda, 'channel', reason, status, undefined, !initial)
-  const { present, selected } = accountItems(api.coda, data)
-  if (!present) return fail('channel-list')
+  const { present, selected, shape } = accountItems(api.coda, data)
+  const fail = (reason: AuthIssue): never => rejectAuth(api.coda, 'channel', reason, status, undefined, !initial,
+    { ...shape, signedIn: signedIn(data) === true, disabled: selected.some(row => row.disabled) })
   const listKey = responseKey(api.coda, data)
   if (contextKey && listKey && contextKey !== listKey) return fail('channel-context')
+  if (!present || shape.incomplete) return fail('channel-list')
   if (!selected.length) return fail('channel-unselected')
   if (selected.some(item => item.disabled)) return fail('channel-disabled')
   if (selected.some(item => item.conflict)) return fail('identity-conflict')
@@ -63,7 +64,9 @@ async function currentChannel(api: Client, initial: boolean, activeName: string,
     ? signedMenuKey : ''
   if (!current.channel && !current.handle && !current.key && !confirmed) return fail('identity-missing')
   trace(api.coda, 'channel', 'selected')
-  return { ...current, key: current.key || confirmed }
+  // Even a list-only context hint must agree with the library if both are
+  // present. This comparison never makes that hint an account ID.
+  return { ...current, key: current.key || confirmed, contextKey: current.key || key }
 }
 
 async function verifyLibrary(api: Client, key: string) {
@@ -83,9 +86,9 @@ async function verifyLibrary(api: Client, key: string) {
 export async function identity(api: Client, initial: boolean, webHint = '') {
   const stage = initial ? 'menu' : 'profile'
   const { data, status } = await verify(api, stage, initial)
-  const headers = activeHeaders(data)
-  if (!headers.length) rejectAuth(api.coda, stage, 'menu-missing', status, undefined, !initial)
-  if (headers.length > 1) rejectAuth(api.coda, stage, 'identity-conflict', status, undefined, !initial)
+  const { headers, shape } = accountRenderers(data)
+  if (!headers.length || shape.incomplete) rejectAuth(api.coda, stage, 'menu-missing', status, undefined, !initial, shape)
+  if (headers.length > 1) rejectAuth(api.coda, stage, 'identity-conflict', status, undefined, !initial, shape)
   const header = headers[0]
   const ids = accountIds(header)
   if (ids.conflict) rejectAuth(api.coda, stage, 'identity-conflict', status, undefined, !initial)
@@ -107,7 +110,7 @@ export async function identity(api: Client, initial: boolean, webHint = '') {
   if (!userId) rejectAuth(api.coda, stage, 'identity-missing', status, undefined, !initial)
   if (!initial && api.user !== userId) rejectAuth(api.coda, stage, 'identity-mismatch', status, undefined, true)
   trace(api.coda, stage, 'confirmed', status)
-  if (initial) await verifyLibrary(api, current?.key || key)
+  if (initial) await verifyLibrary(api, current?.contextKey || key)
   const profile: Profile = { userId, nickname: nickname || userId,
     avatarUrl: cover(header.accountPhoto) || cover(current?.photo) }
   const premium = data.responseContext?.mainAppWebResponseContext?.isPremium ??

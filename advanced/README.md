@@ -1,6 +1,6 @@
 # 高级备用方案 · 导入本人的会话
 
-仅在网页登录无法使用且已有本人专用会话文件时考虑此方案。[下载 1.2.2 手动导入版](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.2/advanced/youtube-music-import.codaplugin)，用[校验清单](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.2/SHA256SUMS)核对。此包只在这里提供，不加入插件源。
+仅在网页登录无法使用且已有本人专用会话文件时考虑此方案。[下载 1.2.3 手动导入版](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.3/advanced/youtube-music-import.codaplugin)，用[校验清单](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.3/SHA256SUMS)核对。此包只在这里提供，不加入插件源。
 
 在 Coda 中从本地文件安装。导入版与正式版使用相同插件 ID 和平台 ID，会替换当前版本。请勿先卸载，以免丢失宿主保存的账号。宿主可能要求重新确认权限或选择已保存账号。只有在这个版本中，「网页登录」才会打开文件选择器。
 
@@ -18,8 +18,8 @@
 | 2 | `__Secure-3PAPISID` | `__Secure-3PSID` |
 | 3 | `__Secure-1PAPISID` | `__Secure-1PSID` |
 
-插件要求至少一对完整记录，并保留同域、同存储区中其他符合条件的表内记录及 `HSID`、`SSID`、`APISID`、`SIDCC` 和 `__Secure-1PSIDTS`、`__Secure-3PSIDTS`、`__Secure-1PSIDCC`、`__Secure-3PSIDCC`。这些记录仅随请求发往音乐站点，Cookie 请求头的值不超过 16 KiB。导入版不读取登录网页配置。多账号浏览器可显式指定从 0 到 9 的 `authUser`，默认 0。它是这次浏览器会话中的账号序号，插件不自动遍历账号。建议每个账号使用独立浏览器配置。品牌频道的委托切换未实现。
+插件要求至少一对完整记录，并保留同域、同存储区中其他符合条件的表内记录及 `HSID`、`SSID`、`APISID`、`SIDCC` 和 `__Secure-1PSIDTS`、`__Secure-3PSIDTS`、`__Secure-1PSIDCC`、`__Secure-3PSIDCC`。Cookie 请求头的值不超过 16 KiB。音乐站点专用记录只在原域使用。仅在这些记录明确属于 YouTube 父域且需要核对频道时，才会向 `www.youtube.com` 查询频道列表。导入版不读取登录网页配置。多账号浏览器可显式指定从 0 到 9 的 `authUser`，默认 0。它是这次浏览器会话中的账号序号，插件不自动遍历账号。建议每个账号使用独立浏览器配置。品牌频道的委托切换未实现。
 
 **文件应始终由本人保管。** 不要导出整个浏览器资料库、安装来历不明的扩展、粘贴他人提供的脚本或上传凭据。插件不接受密码、完整 HTTP 请求头、浏览器数据库、第三方 OAuth 配置或裸令牌。不要把任何凭据发给开发者或写进 issue。
 
-登录时仍会验证账号和音乐库。登录成功后可手动安装[同版本正式包](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.2/youtube-music.codaplugin)恢复直接网页登录。后续从订阅更新也会回到正式版。插件可以恢复相同格式的会话，宿主是否保留账号及重新授权由其安装策略决定。
+登录时仍会验证账号和音乐库。登录成功后可手动安装[同版本正式包](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.3/youtube-music.codaplugin)恢复直接网页登录。后续从订阅更新也会回到正式版。插件可以恢复相同格式的会话，宿主是否保留账号及重新授权由其安装策略决定。

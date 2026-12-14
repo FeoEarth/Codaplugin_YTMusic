@@ -34,6 +34,7 @@ function syncBridge(name, args) {
     default: throw new Error('Unhandled sync ' + name)
   }
 }
+let missingList = false, blockedPlayer = false
 let response, partialLogin = false, noHandle = false, selected = false, dropSearch = false, searchSent
 const encoded = () => typeof response === 'string' ? response : JSON.stringify(response)
 function asyncBridge(name, key, args) {
@@ -55,12 +56,19 @@ function asyncBridge(name, key, args) {
       searchSent()
       return // the native request will never call this invocation back
     }
-    if (noHandle && init.url.includes('/account/account_menu')) {
+    if (blockedPlayer && init.url.includes('/player?')) {
+      response = { playabilityStatus: { status: 'OK' }, adSlots: [{}], streamingData: { adaptiveFormats: [
+        { mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128000, signatureCipher: 'sensitive-signature' }
+      ] } }
+    } else if (noHandle && init.url.includes('/account/account_menu')) {
       response = { actions: [{ openPopupAction: { popup: { multiPageMenuRenderer: { header: {
         activeAccountHeaderRenderer: { accountName: { simpleText: 'Example' } }
       } } } } }] }
     } else if (noHandle && init.url.includes('/account/accounts_list')) {
-      response = { actions: [{ updateChannelSwitcherPageAction: { page: { channelSwitcherPageRenderer: { contents: [
+      if (!init.url.startsWith('https://www.youtube.com/') || body.context.client.clientName !== 'WEB' ||
+          init.headers['X-YouTube-Client-Name'] !== '1') throw Error('switcher request')
+      response = missingList ? { responseContext: { mainAppWebResponseContext: { loggedOut: false } },
+        selectText: { simpleText: 'sensitive-name' } } : { onResponseReceivedActions: [{ updateChannelSwitcherPageAction: { page: { channelSwitcherPageRenderer: { contents: [
         { accountItemRenderer: { accountName: { simpleText: 'Example' }, isSelected: selected, serviceEndpoint: {
           selectActiveIdentityEndpoint: { supportedTokens: [{ datasyncIdToken: { datasyncIdToken: '||demo-identity' } }] }
         } } }
@@ -94,6 +102,14 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
           JSON.stringify(observed?.details).includes('test-sid')) throw Error('lost exportable diagnostic')
       partialLogin = false
       noHandle = true
+      missingList = true
+      observed = null
+      try { await invoke('auth@1', 'webLogin', []) } catch (error) { observed = error }
+      if (observed?.details?.code !== 875 || observed.details.structure?.selectText !== 1 ||
+          observed.details.structure?.rows !== 0 || JSON.stringify(observed).includes('sensitive-name')) {
+        throw Error('lost response structure')
+      }
+      missingList = false
       observed = null
       try { await invoke('auth@1', 'webLogin', []) } catch (error) { observed = error }
       if (observed?.code !== 'invalid-profile' || observed?.details?.code !== 737 ||
@@ -105,6 +121,17 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
       if (profile.userId !== verified.credentials.userid) throw Error('profile mismatch')
       noHandle = false
     }
+    blockedPlayer = true
+    const track = { id: 'abcdefghijk' }
+    const choices = await invoke('playback.audio@1', 'qualityOptions', [track])
+    if (choices.length !== 1 || !choices[0].restriction?.startsWith('[923] ')) throw Error('audio restriction')
+    let playbackError
+    try { await invoke('playback.audio@1', 'getAudioSource', [track, 'higher']) } catch (e) { playbackError = e }
+    if (playbackError?.code !== 'no-stream' || playbackError.details?.code !== 923 ||
+        playbackError.details.structure?.cipher !== 1 || JSON.stringify(playbackError).includes('sensitive-signature')) {
+      throw Error('lost playback diagnostic')
+    }
+    blockedPlayer = false
     if (android) {
       const sent = new Promise(resolve => { searchSent = resolve })
       const search = () => invoke('search@1', 'searchSongs', ['cancel-probe', 4, 0])
@@ -118,6 +145,6 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
       if (next?.items?.length !== 1) throw Error('search after cancellation')
     }
     turn('deactivate', [])
-    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details'))
+    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure') + ', playback restrictions')
   })
   .catch(e => print('FAIL', e.code, e.message, e.stack))

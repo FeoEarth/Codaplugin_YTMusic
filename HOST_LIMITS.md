@@ -1,6 +1,6 @@
 # 登录宿主协议限制
 
-本报告针对 YouTube Music 1.2.2。审计只读取宿主源码和预加载脚本，所有改动均位于独立插件仓库。以下是通过源码确认的行为。1.2.1 的真机日志显示三次 HTTP 200 后 `webLogin` 报 `invalid-profile`。该版本在发请求前已检查 Cookie 配对，说明这次通过了配对检查。日志未包含响应内容、实际接口路径或可确认的最终导航，无法断定关窗时机及具体缺失字段。
+本报告针对 YouTube Music 1.2.3。宿主源码和预加载脚本仅读取，所有修改均在独立插件仓库。1.2.2 的业务码 `736` 表明 `webLogin` 已经通过本地 Cookie 配对检查，读取了活动账号头，随后在频道列表中没有认出账号条目。此码不能确定具体缺失的字段，也不能证明 WebView 已完成全部加载。
 
 ## Android 兼容宿主
 
@@ -12,6 +12,14 @@
 
 插件仍从音乐站点开始，限定九个账号相关名称，避开游客页就能产生的偏好、访客及同意记录。缺少完整配对时在发起网络验证前停止，报告 `missing-cookie`。缺少可用的页面账号序号时只检查当前默认序号。首次登录失败会尝试显示简短的阶段提示，并通过结构化错误返回业务码。宿主在插件执行前阻止访问、提前取消或超时时，可能没有插件业务码。
 
+### gstatic.com 与提前关窗
+
+`PluginWebClient` 对主页面错误和子资源错误分别处理。子资源失败会记录 `ResourceError` 或相应的 HTTP 状态。主页面出错才会进入相应的加载失败处理。`PluginWebActivity` 还会把网页控制台中的脚本报错归类。某个脚本加载失败可能影响登录页，但仅靠域名或控制台错误无法确认影响范围。
+
+登录使用原生隔离窗口。插件网络域名名单控制插件请求和可交付的登录记录，无法修复网页内部的静态资源加载。1.2.3 没有增加 gstatic 域名授权、注入脚本或修改 WebView 安全策略。云端公开的 `www.gstatic.com/generate_204` 返回 204，仅说明这一个测试地址在云端可达。没有复现设备上的具体资源异常。
+
+使用支持 Cookie 元数据的 WebView 时，宿主可传回父域信息。旧版 Android WebView 回退到只有名称和值的列表，宿主会按初始站点还原作用域。此时插件只在音乐站点使用该组凭据。1.2.3 在明确获知父域的情况下才使用 `www.youtube.com` 核对频道。
+
 ## Apple 原版宿主
 
 对照 [SDK v1](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/PluginSDK/GUIDE.md) 和 [PluginInterface.swift](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/Sources/Coda/Features/Pages/Plugins/PluginInterface.swift)。自动完成按任一名称匹配，可能先在 Google 站点命中。URL 前缀也可能在目标页载入前命中。使用手动「完成」可以让用户等到音乐站点加载后再返回最终 URL 和 Cookie。插件核对 HTTPS 站点并剔除登录提供方的记录。
@@ -22,3 +30,9 @@
 
 - Android 的 QuickJS 预加载脚本取消一次调用时会移除其网络回调和计时器，相关 JS Promise 可能永远不结算。1.2.2 只共享完成的数据。后续调用的计时和网络请求归自己所有。取消后即使没有任何回调，后续同词搜索也可以重新读取。原生请求由宿主管理，插件没有 `AbortSignal`。
 - Android 的 `AggregateExploreStore` 可以在动态分类尚未返回时请求「推荐歌单」或「全部」。1.2.2 让这些默认入口复用推荐列表。真实分类则先核对平台目录，无法唯一识别的名称或旧标识会在本地报错，避免把任意文本当作分类参数。
+
+## 播放与诊断
+
+SDK v1 的 `AudioSource` 交付单一媒体地址。没有 YouTube 官方播放器、广告播放流程、额外请求头或 YouTube DRM 许可证交换接口。`QualityOption.restriction` 可说明已识别档位的限制。Android 的 `PluginAudio.kt` 会读出这一属性。实际可播放性还取决于宿主媒体访问策略与设备解码器。
+
+`SourceError.details` 可以携带脱敏结构计数，Android 文本导出只保留固定摘要字段。插件把最有用的结构特征编码到三位业务码，详见[对照表](DIAGNOSTICS.md)。SDK 没有向插件开放写入诊断文件的接口。成功返回音质列表时，受限档位在 `restriction` 中标明原因，宿主可能只记录一次成功调用。

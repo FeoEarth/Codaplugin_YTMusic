@@ -18,15 +18,62 @@ export function responseKey(coda: Coda, data: Raw) {
   return accountKey(coda, context?.datasyncId ?? context?.dataSyncId)
 }
 
-// Limit traversal to account response containers. Menu links to unrelated
-// channels, arbitrary browse IDs, names, emails and photos are not user IDs.
-function containers(data: Raw) {
-  return [data.actions, data.header, data.contents, data.multiPageMenuRenderer, data.channelSwitcherPageRenderer]
+// A service can relocate the menu or switcher under a different command.
+// Match the renderer itself, never an arbitrary object with isSelected,
+// and never use response metadata or tracking nodes as an identity source.
+const known = new Set(['multiPageMenuRenderer', 'channelSwitcherPageRenderer',
+  'accountSectionListRenderer', 'accountItemSectionRenderer', 'googleAccountHeaderRenderer',
+  'activeAccountHeaderRenderer', 'accountItem', 'accountItemRenderer', 'messageRenderer',
+  'signInEndpoint', 'selectText', 'getMultiPageMenuAction', 'updateChannelSwitcherPageAction'])
+const containers = new Set(['header', 'contents', 'actions', 'continuationContents',
+  'onResponseReceivedActions', 'onResponseReceivedCommands', 'onResponseReceivedEndpoints',
+  'openPopupAction', 'newChannelSwitcherAction'])
+const metadata = new Set(['responseContext', 'trackingParams', 'clickTrackingParams',
+  'loggingDirectives', 'commandMetadata', 'frameworkUpdates', 'playbackTracking'])
+
+export function accountRenderers(data: Raw) {
+  const headers: Raw[] = [], items: Raw[] = []
+  // Only counters with compile-time names can leave the parser. An unknown
+  // JSON property may itself contain account data, even if it ends in Renderer.
+  const counts: Record<string, number> = {}
+  for (const field of ['actions', 'contents', 'onResponseReceivedActions',
+    'onResponseReceivedCommands', 'onResponseReceivedEndpoints']) {
+    if (Object.prototype.hasOwnProperty.call(data, field)) {
+      counts[field] = Array.isArray(data[field]) ? data[field].length : data[field] == null ? 0 : 1
+    }
+  }
+  let incomplete = false
+  function visit(node: unknown, depth: number) {
+    if (!node || typeof node !== 'object') return
+    if (depth > 50) { incomplete = true; return }
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, depth + 1)
+      return
+    }
+    for (const field of Object.keys(node)) {
+      if (metadata.has(field)) continue
+      const value = (node as Raw)[field]
+      if (known.has(field)) counts[field] = (counts[field] || 0) + 1
+      else if (field.endsWith('Renderer')) counts.otherRenderer = (counts.otherRenderer || 0) + 1
+      if (!depth && !containers.has(field) && !known.has(field)) continue
+      if (field === 'signInEndpoint' || field === 'messageRenderer' || field === 'selectText') continue
+      if (field === 'accountItem' || field === 'accountItemRenderer' || field === 'activeAccountHeaderRenderer') {
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          if (field === 'activeAccountHeaderRenderer') headers.push(value)
+          else items.push(value)
+        } else incomplete = true
+      }
+      visit(value, depth + 1)
+    }
+  }
+  visit(data, 0)
+  const shape = { ...counts, responseContext: !!data.responseContext, incomplete,
+    rows: items.length, selected: items.filter(isSelected).length }
+  return { headers, items, shape }
 }
 
-export function activeHeaders(data: Raw) {
-  return rows([data.activeAccountHeaderRenderer, ...findAll(containers(data), 'activeAccountHeaderRenderer')])
-    .filter(h => !Array.isArray(h))
+function isSelected(row: Raw) {
+  return row.isSelected === true || row.isSelected === 'true'
 }
 
 function handle(value: unknown) {
@@ -62,7 +109,7 @@ function selectedItem(coda: Coda, row: Raw) {
 }
 
 export function accountItems(coda: Coda, data: Raw) {
-  const items = findAll(containers(data), 'accountItem', 'accountItemRenderer').filter(row => !Array.isArray(row))
-  const selected = items.filter(row => row.isSelected === true || row.isSelected === 'true')
-  return { present: items.length > 0, selected: selected.map(row => selectedItem(coda, row)) }
+  const { items, shape } = accountRenderers(data)
+  const selected = items.filter(isSelected).map(row => selectedItem(coda, row))
+  return { present: items.length > 0, selected, shape }
 }

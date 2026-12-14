@@ -47,5 +47,20 @@
   "channel-unselected": "YouTube did not confirm a selected channel.",
   "channel-disabled": "The selected channel is disabled.",
   "channel-context": "The account identity changed during verification. Sign in again.",
-  "timeout": "The request timed out. Please try again."
+  "timeout": "The request timed out. Please try again.",
+  "player-login": "Sign in to play this item.",
+  "player-verify": "Complete verification in the official player.",
+  "player-denied": "YouTube has not authorized playback of this item.",
+  "player-audio": "Audio-only playback is unavailable for this item.",
+  "player-live": "This live stream requires the official player.",
+  "player-ads": "Ad playback requires the official player.",
+  "player-drm": "Protected audio requires a playback license in the official player.",
+  "player-cipher": "The audio URL requires the official player to process a signature.",
+  "player-ads-cipher": "Ads and signed audio require the official player.",
+  "player-manifest": "This streaming protocol requires the official player.",
+  "player-codec": "No compatible audio format is available on this platform.",
+  "player-address": "The audio URL could not be verified.",
+  "player-expiry": "The audio URL has expired or will expire shortly. Try again later.",
+  "player-track": "No default audio track is available.",
+  "player-headers": "Playback requires request headers the host cannot send."
 }

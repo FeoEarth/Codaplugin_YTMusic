@@ -47,5 +47,20 @@
   "channel-unselected": "YouTube 没有确认当前选中的频道。",
   "channel-disabled": "当前选中的频道已停用。",
   "channel-context": "验证期间账号身份不一致，请重新登录。",
-  "timeout": "请求超时，请重试。"
+  "timeout": "请求超时，请重试。",
+  "player-login": "此内容需要登录后播放。",
+  "player-verify": "此内容需要在官方播放器中完成验证。",
+  "player-denied": "YouTube 未授权播放此内容。",
+  "player-audio": "当前内容不提供可用的纯音频播放。",
+  "player-live": "直播内容需要官方播放器。",
+  "player-ads": "此内容包含广告流程，请使用官方播放器。",
+  "player-drm": "受保护的音频需要官方播放器处理许可。",
+  "player-cipher": "此音轨需要官方播放器处理签名。",
+  "player-ads-cipher": "此内容包含广告流程和需处理签名的音轨，请使用官方播放器。",
+  "player-manifest": "此流媒体协议需要官方播放器。",
+  "player-codec": "当前平台没有兼容的音频格式。",
+  "player-address": "音频地址未通过安全检查。",
+  "player-expiry": "音频地址已过期或即将过期，请稍后重试。",
+  "player-track": "没有可用的默认音轨。",
+  "player-headers": "此音轨需要宿主无法传递的额外请求头。"
 }

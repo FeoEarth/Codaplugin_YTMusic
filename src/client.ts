@@ -5,6 +5,7 @@ import { statusCode } from './diagnostics'
 import { type Raw, rows, str, errorCode } from './tree'
 
 export const origin = 'https://music.youtube.com'
+const webOrigin = 'https://www.youtube.com'
 const guestAPI = 'https://youtubei.googleapis.com'
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 type Read = 'music/get_queue' | 'browse' | 'search' | 'music/get_search_suggestions' | 'next' | 'player'
@@ -128,7 +129,7 @@ export class Client {
   async verify(path: Proof, body: Raw) {
     const result = await this.post(path, body, false, false)
     this.check()
-    this.updateVisitor(result.data)
+    if (path !== 'account/accounts_list') this.updateVisitor(result.data)
     // Keep the last server-issued hint with this isolated candidate so the
     // host's subsequent getProfile call starts with the same context.
     if (this.login?.kind === 'cookie' && this.visitor) this.login.visitor = this.visitor
@@ -155,19 +156,20 @@ export class Client {
   }
 
   private headers(target: string, bearer?: string) {
-    const headers: Record<string,string> = { Origin: origin }
+    const site = target === webOrigin ? webOrigin : origin
+    const headers: Record<string,string> = { Origin: site }
     if (bearer && target === origin) {
       headers.Authorization = 'Bearer ' + bearer
       headers['X-Goog-Request-Time'] = String(Math.floor(Date.now() / 1000))
-    } else if (this.login?.kind === 'cookie' && target === origin) {
+    } else if (this.login?.kind === 'cookie' && (target === origin || target === webOrigin && this.login.parentDomain)) {
       const t = Math.floor(Date.now() / 1000)
-      const digest = this.coda.crypto.sha1(t + ' ' + this.login.secret + ' ' + origin, 'hex')
+      const digest = this.coda.crypto.sha1(t + ' ' + this.login.secret + ' ' + site, 'hex')
       headers.Authorization = 'SAPISIDHASH ' + t + '_' + digest
       headers.Cookie = this.login.cookie
       headers['X-Goog-AuthUser'] = this.login.authUser
-      headers['X-Origin'] = origin
+      headers['X-Origin'] = site
       headers['X-Goog-Api-Format-Version'] = '1'
-      headers.Referer = origin + '/'
+      headers.Referer = site + '/'
     }
     return headers
   }
@@ -225,9 +227,15 @@ export class Client {
 
   private async post(path: Read | Proof | Write, body: Raw, write: boolean, timed: boolean, cursor?: string, deadline?: number) {
     // The mobile lyric renderer is public. No account data is sent for that request.
-    const target = this.login && !timed ? origin : guestAPI
-    const version = timed ? '7.21.50' : '1.' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.01.00'
-    const client: Raw = { clientName: timed ? 'ANDROID_MUSIC' : 'WEB_REMIX', clientVersion: version, hl: this.language }
+    // The channel switcher is a YouTube WEB operation, not a Music menu.
+    // Only a verified YouTube parent-domain snapshot can be sent to www.
+    const switcher = path === 'account/accounts_list'
+    const parent = switcher && this.login?.kind === 'cookie' && this.login.parentDomain
+    const target = !this.login || timed ? guestAPI : parent ? webOrigin : origin
+    const day = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+    const version = timed ? '7.21.50' : switcher ? '2.' + day + '.00.00' : '1.' + day + '.01.00'
+    const clientName = timed ? 'ANDROID_MUSIC' : switcher ? 'WEB' : 'WEB_REMIX'
+    const client: Raw = { clientName, clientVersion: version, hl: this.language }
     const oauth = this.login?.kind === 'oauth' && !timed ? this.login : undefined
     const access = oauth ? (await oauth.credentials()).access : undefined
     this.check()
@@ -237,7 +245,7 @@ export class Client {
     const query = encoded ? '&ctoken=' + encoded + '&continuation=' + encoded : ''
     const send = async (bearer?: string) => {
       const headers = this.headers(target, bearer)
-      headers['X-YouTube-Client-Name'] = timed ? '21' : '67'
+      headers['X-YouTube-Client-Name'] = timed ? '21' : switcher ? '1' : '67'
       headers['X-YouTube-Client-Version'] = version
       if (client.visitorData) headers['X-Goog-Visitor-Id'] = client.visitorData
       const res = await this.request(target + '/youtubei/v1/' + path + '?prettyPrint=false' + query, {

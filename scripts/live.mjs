@@ -20,10 +20,11 @@ async function network(call) {
   let data
   try { data = JSON.parse(output.slice(0, at)) } catch { data = null }
   if (call.path === 'player') {
-    const formats = (data?.streamingData?.adaptiveFormats || []).filter(f => f.mimeType.startsWith('audio/'))
-    console.log('  player', status, data?.playabilityStatus?.status, 'audio', formats.length, 'direct',
-      formats.filter(x => x.url).length, 'cipher', formats.filter(x => x.signatureCipher).length,
-      'ad slots', data?.adSlots?.length || 0)
+    const media = data?.streamingData
+    const formats = [...(media?.adaptiveFormats || []), ...(media?.formats || [])].filter(f => f?.mimeType?.startsWith('audio/'))
+    console.log('  player', status, 'OK', data?.playabilityStatus?.status === 'OK', 'audio', formats.length,
+      'direct', formats.filter(x => x.url && !x.signatureCipher && !x.cipher).length,
+      'cipher', formats.filter(x => x.signatureCipher || x.cipher).length, 'ad slots', data?.adSlots?.length || 0)
   }
   return reply(data, status)
 }
@@ -37,7 +38,7 @@ async function check(name, run, restricted = []) {
     if (!n) throw Object.assign(new Error(), { code: 'empty' })
     console.log('PASS', name, n)
   } catch (e) {
-    if (restricted.includes(e.code)) console.log('LIMITED', name, e.code)
+    if (restricted.includes(e.code)) console.log('LIMITED', name, e.code, Number.isInteger(e.details?.code) ? e.details.code : '-')
     else { console.log('FAIL', name, e.code || 'unexpected'); failures++ }
   }
 }
@@ -88,8 +89,23 @@ for (const [sort, offset] of [['hot', 0], ['hot', 20], ['latest', 0]]) {
   await check('comments ' + sort + ' ' + offset, async () =>
     (await p['coda.comments@1'].getComments(song, sort, offset, 5)).comments.length)
 }
-await check('direct audio', async () => (await p['playback.audio@1'].getAudioSource({ id: 'C2nh6j1O3ho' }, 'higher')).format,
-  ['no-stream', 'membership-required', 'region-blocked', 'auth-required'])
+const audio = p['playback.audio@1']
+const blocked = ['no-stream', 'membership-required', 'region-blocked', 'auth-required', 'verification-required', 'refused']
+for (const track of [{ id: 'C2nh6j1O3ho' }, song]) {
+  let permitted
+  await check('quality metadata', async () => {
+    const options = await audio.qualityOptions(track)
+    if (options.some(x => !x.title || x.url || x.restriction && !/^\[9\d\d\] /.test(x.restriction))) return false
+    permitted = options.filter(x => !x.restriction)
+    console.log('  tiers', options.length, 'restricted', options.length - permitted.length)
+    return options.length
+  }, blocked)
+  await check('direct audio', async () => {
+    const source = await audio.getAudioSource(track, 'higher')
+    if (!permitted?.some(x => x.quality === source.quality)) return false
+    return source.format
+  }, blocked)
+}
 console.log('Requests', app.calls.length, 'failures', failures)
 app.dispose()
 process.exitCode = failures ? 1 : 0

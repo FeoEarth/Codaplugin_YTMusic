@@ -47,5 +47,20 @@
   "channel-unselected": "YouTube 未確認目前選取的頻道。",
   "channel-disabled": "目前選取的頻道已停用。",
   "channel-context": "驗證期間帳號身分不一致，請重新登入。",
-  "timeout": "要求逾時，請重試。"
+  "timeout": "要求逾時，請重試。",
+  "player-login": "此內容需要登入後播放。",
+  "player-verify": "此內容需要在官方播放器中完成驗證。",
+  "player-denied": "YouTube 未授權播放此內容。",
+  "player-audio": "目前內容不提供可用的純音訊播放。",
+  "player-live": "直播內容需要官方播放器。",
+  "player-ads": "此內容包含廣告流程，請使用官方播放器。",
+  "player-drm": "受保護的音訊需要官方播放器處理授權。",
+  "player-cipher": "此音軌需要官方播放器處理簽章。",
+  "player-ads-cipher": "此內容包含廣告流程和需處理簽章的音軌，請使用官方播放器。",
+  "player-manifest": "此串流協定需要官方播放器。",
+  "player-codec": "目前平台沒有相容的音訊格式。",
+  "player-address": "音訊網址未通過安全檢查。",
+  "player-expiry": "音訊網址已過期或即將過期，請稍後重試。",
+  "player-track": "沒有可用的預設音軌。",
+  "player-headers": "此音軌需要宿主無法傳遞的額外請求標頭。"
 }
