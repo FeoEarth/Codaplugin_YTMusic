@@ -1,6 +1,6 @@
 # YouTube Music for Coda
 
-独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。插件版本 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
+独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选版**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
 
 **登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在回到 YouTube Music 后点「完成」。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
 
@@ -8,13 +8,16 @@
 
 **播放公开视频**　在 YouTube Music 的歌曲搜索中输入 `video: 关键词`，或粘贴 YouTube Music、YouTube 的 `watch` 链接或 `youtu.be` 分享链接。直接选择对应版本。一般歌曲搜索保留原有排序。
 
-**遇到 `923`**　若音质限制提示显示 `ytopen` 加六位数字，在同一插件的歌曲搜索中输入这条指令即可前往官方播放器。指令五分钟内有效，只能用一次。可跳过的广告由你在官方界面点「跳过」。外部播放不进入 Coda 队列。也可以在 Coda 换源。[播放实测与操作](PLAYBACK.md) · [诊断表](DIAGNOSTICS.md#播放与音质)
+**遇到 `913`**　YouTube 明确要求人机、年龄或内容验证。支持在取流时打开验证窗口的 Android 宿主可以显示对应的官方页面。完成后按「已完成验证，重新检查」。插件只用原会话重查一次。网页独立登录不会替换插件账号。宿主若拒绝打开，可在 Coda 的 YouTube Music 账号页重新网页登录，或用官方播放器。验证结果未必能跨会话生效。
+
+**遇到 `922` 或 `923`**　若音质限制提示显示 `ytopen` 加六位数字，在同一插件的歌曲搜索中输入这条指令即可前往官方播放器。指令五分钟内有效，只能用一次。可跳过的广告由你在官方界面点「跳过」。外部播放不进入 Coda 队列。也可以在 Coda 换源。[播放实测与操作](PLAYBACK.md) · [诊断表](DIAGNOSTICS.md#播放与音质)
 
 **使用风险**　游客和免费账号均可搜索和查询播放条件，个人音乐库需要登录。非官方 InnerTube 接口可能变化，使用可能违反服务条款、触发账号安全验证或限制。Premium 无法保证第三方音源可用。请根据自己的风险承受能力选择是否登录。
 
 ## 安装与更新
 
-- [下载 youtube-music.codaplugin](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
+- [真机候选包 1.2.7](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/10c8443c03654fb60f1b7cb241003d297ed0d1c5/youtube-music.codaplugin) 可手动安装。请先核对[校验文件](SHA256SUMS)。本分支的订阅文件按将来的正式标签生成，正式发布前请勿订阅此分支。真机实播待确认。[验收记录](VERIFICATION.md)
+- [下载稳定版 1.2.6](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
 ```text
@@ -40,20 +43,20 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 
 正式版只申请 `net` 和 `ui.web`。宿主在隔离窗口中打开网页。插件校验 YouTube Cookie、活动账号和私有歌单库后，交由宿主保存凭据。切换账号或退出会清除旧会话缓存并废弃迟到响应。登录失败或取消不会弹出文件选择器。
 
-兼容 1.0.0 至 1.2.5 已保存的有效会话。1.2.6 沿用 1.2.3 的域名清单。Android 从更早版本升级时，已有的 `youtube.com` 授权不会覆盖 `www.youtube.com`。后者只用于查询当前频道列表。当前频道没有公开句柄时，插件会核对平台明确选中的身份。Android 登录失败时，查看导出记录中的[三位业务码](DIAGNOSTICS.md)即可定位失败阶段。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
+沿用 1.0.0 至 1.2.6 的会话格式和验证流程。1.2.7 沿用 1.2.3 的域名清单。Android 从更早版本升级时，已有的 `youtube.com` 授权不会覆盖 `www.youtube.com`。后者只用于查询当前频道列表。当前频道没有公开句柄时，插件会核对平台明确选中的身份。Android 登录失败时，查看导出记录中的[三位业务码](DIAGNOSTICS.md)即可定位失败阶段。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
 
 不申请通配域名、插件存储或独立密钥槽。网络请求拒绝重定向，关闭共享 Cookie 罐。诊断只使用固定阶段、错误类别、状态码以及白名单内的结构名称、数量与布尔值。参见[故障排查](LOGIN.md)和[宿主协议限制](HOST_LIMITS.md)。
 
 | 授权域名 | 用途 |
 | --- | --- |
 | `youtubei.googleapis.com` | 游客只读 InnerTube 与公开逐行歌词，无账号凭据 |
-| `music.youtube.com` | 网页登录、一次同站点网页配置读取、账号菜单和音乐请求。仅限音乐站点或作用域未知的会话也在这里核对频道 |
+| `music.youtube.com` | 网页登录、官方验证页、一次同站点网页配置读取、账号菜单和音乐请求。仅限音乐站点或作用域未知的会话也在这里核对频道 |
 | `www.youtube.com` | 仅供已确认适用于 YouTube 父域的会话查询 `account/accounts_list`。按此域单独签名，禁止重定向 |
 | `youtube.com` | Android 隔离网页向插件交付 YouTube 父域 Cookie 时需要精确授权 |
 | `oauth2.googleapis.com` | 仅用于刷新和撤销 1.1.0 保存的 macOS OAuth 授权 |
 | `s.youtube.com` | 平台返回的播放记录路径，禁用 Cookie 和授权头 |
 
-音频和图片由宿主加载。插件只返回限定 Google 媒体域名下的 HTTPS 地址。可读取 `signatureCipher` 或 `cipher` 内已完成的签名。待计算的 `s` 仍需官方播放器。插件不执行远程脚本，不自动跳广告。开启官方网页时仅使用曲目 ID，不转交插件的会话、媒体地址或跟踪参数。
+音频和图片由宿主加载。插件只返回限定 Google 媒体域名下的 HTTPS 地址。可读取 `signatureCipher`、`signature_cipher` 或 `cipher` 内已完成的签名。待计算的 `s` 仍需官方播放器。插件不执行远程脚本，不自动跳广告。开启官方网页时仅使用曲目 ID，不转交插件的会话、媒体地址或跟踪参数。
 
 ### 跨平台迁移与音源优选
 
@@ -90,7 +93,7 @@ JSC=/path/to/jsc QJS=/path/to/qjs npm run engines
 - `src/discovery.ts` 按需读取首页和歌单预览。`src/explore.ts` 根据服务端目录查找分类入口，保留原始 `browseId` 和 `params`，将不同格式的翻页游标映射到宿主的偏移量。启动时的默认推荐入口可直接复用首页。
 - `src/items.ts`、`src/pages.ts` 与 `src/tree.ts` 解析已知结构。完整读取遇到循环游标、超过 50 页或宿主超时会失败，避免把截断结果用于迁移。取消依赖宿主停止调用和插件会话失效检查。SDK 没有 AbortSignal。
 - `src/library-page.ts` 读取收藏专辑与关注歌手，处理选中标签页、空库提示、网格、列表及两种翻页游标。返回登录提示、错误或不明结构时拒绝将结果当作空库。
-- `src/player-context.ts` 判断直播与广告流程，`src/delivery.ts` 校验签名封装、地址和有效期，`src/audio.ts` 选择音轨与音质。`src/playback.ts` 处理授权和上报，`src/official.ts` 管理用户主动打开的官方播放页。
+- `src/player-context.ts` 判断直播与广告流程，`src/delivery.ts` 校验签名封装、地址和有效期，`src/audio.ts` 选择音轨与音质。`src/playback.ts` 处理授权和上报，`src/web-verify.ts` 处理 Android 网页验证，`src/official.ts` 管理用户主动打开的官方播放页。
 - `src/index.ts` 绑定直接网页登录入口，`src/plugin.ts` 同步注册能力。其余模块按搜索、目录、发现、账号库、播放、歌词及评论分工。
 - [测试与限制](VERIFICATION.md)记录本版证据和未覆盖范围。接口属于非公开的 InnerTube，可能随时改变。
 
