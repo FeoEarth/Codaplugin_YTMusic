@@ -1,5 +1,6 @@
 import { mediaSignature } from './media-signature'
-import { type Raw, rows, str } from './tree'
+import { formats, knownContainer, metric } from './formats'
+import { type Raw, str } from './tree'
 
 export const enum Issue {
   Response = 900, Status = 901, Video = 902, StreamingData = 903,
@@ -20,15 +21,35 @@ export function count(value: unknown) {
   return value ? 1 : 0
 }
 
+const protection = new Set(['licenseinfo', 'licenseinfos', 'licenseurl', 'drmfamilies', 'drmfamily',
+  'drmparams', 'drmparameters', 'drmtracktype', 'drminfo', 'fairplaykeyuri', 'fairplay', 'widevine',
+  'playready', 'contentprotection', 'contentprotectionids'])
+
+// InnerTube can populate unused protection fields with empty or false
+// placeholders. Check only the streaming object and individual formats.
 export function licensed(f: Raw) {
-  return !!(count(f.licenseInfos) || count(f.drmFamilies) || f.drmParams || f.drmTrackType ||
-    f.fairPlayKeyUri || f.drmInfo || f.drmFamily || f.licenseUrl)
+  return Object.keys(f).some(key => {
+    if (!protection.has(key.toLowerCase())) return false
+    const value = f[key]
+    if (typeof value === 'string') return !!value.trim() && value !== '0' && value !== 'false'
+    return !!count(value)
+  })
+}
+
+export function fileIssue(f: Raw) {
+  if (licensed(f)) return Issue.License
+  if (count(f.headers) || count(f.requiredHeaders)) return Issue.Headers
+  if (f.targetDurationSec || f.maxDvrDurationSec ||
+    ['FORMAT_STREAM_TYPE_OTF', 'FORMAT_STREAM_TYPE_HLS', 'FORMAT_STREAM_TYPE_DASH'].includes(f.type)) return Issue.Manifest
+  if (f.type === 'FORMAT_STREAM_TYPE_SABR') return Issue.ServerAbr
 }
 
 export type MediaContext = { addVersion: boolean, addNonce: boolean }
-type Address = { context?: MediaContext, url: string, expires?: number, signed: boolean, signedAudio: boolean, unpacked?: boolean }
+type Address = { context?: MediaContext, url: string, expires?: number, signed: boolean, signedAudio: boolean,
+  signedFile: boolean, boundMedia: boolean, itag?: number, size?: number, unpacked?: boolean }
 type Envelope = { url?: string, sig?: string, signature?: string, sp?: string, s?: string }
 const signaturePattern = /^[a-zA-Z0-9_.~-]{1,1024}={0,2}$/
+const decodeSignature: (wire: string, timestamp?: number) => string | undefined = mediaSignature
 
 // Decode exactly one form layer. The nested URL, including n, lsig and
 // the order of its fields, belongs to the service and must not be rebuilt.
@@ -49,7 +70,7 @@ function envelope(raw: unknown): Envelope | undefined {
   return parts
 }
 
-function unpack(f: Raw, raw: unknown, permitted: boolean): Address | Issue {
+function unpack(f: Raw, raw: unknown, permitted: boolean, signatureTimestamp?: number): Address | Issue {
   const form = envelope(raw)
   if (!form) return Issue.InvalidEnvelope
   const base = form.url ?? f.url
@@ -59,12 +80,12 @@ function unpack(f: Raw, raw: unknown, permitted: boolean): Address | Issue {
   if (f.url && f.url !== base) return Issue.InvalidEnvelope
   if (form.s != null) {
     if (inner.signed) return Issue.InvalidEnvelope
-    if (!permitted || !form.url || !inner.boundAudio) return Issue.Cipher
-    const signature = mediaSignature(form.s)
+    if (!permitted || !form.url || !inner.boundMedia) return Issue.Cipher
+    const signature = decodeSignature(form.s, signatureTimestamp)
     if (!signature) return Issue.Cipher
     const result = validate(f, base + '&' + (form.sp || 'signature') + '=' + encodeURIComponent(signature))
     if (typeof result === 'number') return result
-    return result.signedAudio ? { ...result, unpacked: true } : Issue.Cipher
+    return result.signedFile ? { ...result, unpacked: true } : Issue.Cipher
   }
   const value = form.sig ?? form.signature
   if (value != null && !signaturePattern.test(value)) return Issue.InvalidEnvelope
@@ -79,17 +100,29 @@ function unpack(f: Raw, raw: unknown, permitted: boolean): Address | Issue {
   return typeof result === 'number' || result.signed ? result : Issue.InvalidEnvelope
 }
 
-export function address(f: Raw, permitted = false): Address | Issue {
+function resolve(f: Raw, permitted: boolean, signatureTimestamp?: number): Address | Issue {
   const direct = validate(f, f.url)
   const forms = [f.signatureCipher, f.signature_cipher, f.cipher].filter(v => v != null && v !== '')
-  if (!forms.length || (typeof direct !== 'number' && direct.signedAudio)) return direct
-  const resolved = unpack(f, forms[0], permitted)
+  if (!forms.length || (typeof direct !== 'number' && direct.signedFile)) return direct
+  const resolved = unpack(f, forms[0], permitted, signatureTimestamp)
   for (const form of forms.slice(1)) {
     if (form === forms[0]) continue
-    const other = unpack(f, form, permitted)
+    const other = unpack(f, form, permitted, signatureTimestamp)
     if (typeof resolved === 'number' || typeof other === 'number' || other.url !== resolved.url) return Issue.InvalidEnvelope
   }
   return resolved
+}
+
+// A SABR endpoint can share the CDN's /videoplayback path. A regular file
+// must be distinct from every protocol endpoint advertised by this response.
+export function address(f: Raw, media: Raw, permitted = false, signatureTimestamp?: number): Address | Issue {
+  if (f.url && f.url === media.serverAbrStreamingUrl) return Issue.ServerAbr
+  if (f.url && (f.url === media.hlsManifestUrl || f.url === media.dashManifestUrl)) return Issue.Manifest
+  const result = resolve(f, permitted, signatureTimestamp)
+  if (typeof result === 'number') return result
+  if (result.url === media.serverAbrStreamingUrl) return Issue.ServerAbr
+  if (result.url === media.hlsManifestUrl || result.url === media.dashManifestUrl) return Issue.Manifest
+  return result
 }
 
 export function mediaURL(url: string) {
@@ -97,7 +130,7 @@ export function mediaURL(url: string) {
     /^https:\/\/(?:[a-z0-9-]+\.)+googlevideo\.com\/videoplayback\?[^"'\s#\\\x00-\x1f\x7f]+$/i.test(url)
 }
 
-function validate(f: Raw, url: unknown): (Address & { signature?: string, signatureName: string, boundAudio: boolean }) | Issue {
+function validate(f: Raw, url: unknown): (Address & { signature?: string, signatureName: string }) | Issue {
   if (!url) return Issue.MissingUrl
   if (typeof url !== 'string' || !mediaURL(url)) return Issue.UnsafeUrl
   const fields = new Map<string, string>()
@@ -105,7 +138,8 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
     for (const part of url.slice(url.indexOf('?') + 1).split('&')) {
       const cut = part.indexOf('=')
       const key = decodeURIComponent(cut < 0 ? part : part.slice(0, cut))
-      if (!['s', 'sig', 'signature', 'expire', 'mime', 'live', 'source', 'itag', 'id', 'sparams', 'lsparams', 'c', 'cpn', 'cver'].includes(key)) continue
+      if (!['s', 'sig', 'signature', 'expire', 'mime', 'live', 'source', 'itag', 'id', 'sparams', 'lsparams',
+        'c', 'cpn', 'cver', 'sabr', 'ump', 'sq', 'range', 'otf', 'clen'].includes(key)) continue
       if (fields.has(key)) return key === 'expire' ? Issue.Expiry : Issue.UnsafeUrl
       fields.set(key, cut < 0 ? '' : decodeURIComponent(part.slice(cut + 1)))
     }
@@ -118,20 +152,28 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
   const expires = exp == null ? undefined : Number(exp) * 1000
   if (exp != null && (!/^\d{1,12}$/.test(exp) || Number(exp) * 1000 <= Date.now() + 60_000)) return Issue.Expiry
   if (fields.get('live') === '1' || fields.get('source') === 'yt_live_broadcast') return Issue.Live
-  const mime = fields.get('mime')
-  if ((mime != null && mime.toLowerCase() !== str(f.mimeType).split(';')[0].trim().toLowerCase()) ||
-      (fields.has('itag') && f.itag != null && fields.get('itag') !== String(f.itag))) return Issue.UnsafeUrl
+  if (fields.get('sabr') === '1' || fields.get('ump') === '1') return Issue.ServerAbr
+  if (fields.has('sq') || fields.has('range') || fields.get('otf') === '1') return Issue.Manifest
+  const mime = fields.get('mime'), itag = metric(fields.get('itag')), size = metric(fields.get('clen'))
+  const declared = metric(f.itag), type = str(f.mimeType).split(';')[0].trim().toLowerCase()
+  const expected = knownContainer(declared ?? itag)
+  if (mime != null && mime.toLowerCase() !== type || expected && expected !== type) return Issue.UnsafeUrl
+  // FormatId.itag is a positive int32. A CDN file length is a byte count.
+  if (f.itag != null && (!declared || declared > 0x7fffffff)) return Issue.UnsafeUrl
+  if (fields.has('itag') && (!itag || itag > 0x7fffffff || declared && itag !== declared)) return Issue.UnsafeUrl
+  if (fields.has('clen') && (!size || f.contentLength != null && size !== metric(f.contentLength))) return Issue.UnsafeUrl
   const covered = fields.get('sparams')?.split(',')
-  const boundAudio = !!(f.itag && expires && covered &&
+  const boundMedia = !!(f.itag && expires && covered &&
     ['id', 'itag', 'mime', 'expire'].every(key => fields.get(key) && covered.includes(key)))
   // Add only missing playback context to a Music URL. Both signatures
   // can protect fields, even ones the service left empty or omitted.
   const locked = (name: string) => fields.has(name) || !!covered?.includes(name) ||
     !!fields.get('lsparams')?.split(',').includes(name)
-  const context = fields.get('c') === 'WEB_REMIX' && signature && boundAudio
+  const context = fields.get('c') === 'WEB_REMIX' && signature && boundMedia
     ? { addVersion: !locked('cver'), addNonce: !locked('cpn') } : undefined
-  return { url, expires, boundAudio, context, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
-    signed: !!signature, signedAudio: !!(mime && signature && expires) }
+  const signedFile = !!(mime && signature && expires)
+  return { url, expires, itag, size, boundMedia, context, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
+    signed: !!signature, signedFile, signedAudio: signedFile && type.startsWith('audio/') }
 }
 
 // Hold a ready response briefly across quality selection and queue look-ahead.
@@ -143,11 +185,11 @@ export function playerTTL(data: Raw) {
   if (seconds != null && !/^\d{1,12}$/.test(String(seconds))) return 0
   let ttl = seconds == null ? 12_000 : Math.min(45_000, Number(seconds) * 1000 - 60_000)
   let ready = false
-  for (const f of [...rows(media.adaptiveFormats), ...rows(media.formats)]) {
-    if (!/^audio\//i.test(str(f.mimeType))) continue
-    const result = address(f)
+  const { audio, muxed } = formats(media)
+  for (const f of [...audio, ...muxed]) {
+    const result = address(f.raw, media)
     if (typeof result === 'number') continue
-    ready = true
+    if (!f.muxed) ready = true
     if (result.expires) ttl = Math.min(ttl, result.expires - Date.now() - 60_000)
   }
   if (!ready || data.adSlots?.length || data.adPlacements?.length || licensed(media)) ttl = Math.min(ttl, 10_000)

@@ -58,6 +58,21 @@ export function live(data: Raw) {
     !positive(video?.lengthSeconds) && !broadcast?.endTimestamp
 }
 
+// The Music renderer is optional. Only independent, signed audio from this
+// exact video can establish an implicit grant when the renderer is missing.
+export function playerContext(data: Raw, id: string) {
+  const status = data.playabilityStatus, video = data.videoDetails
+  const grant = status?.audioOnlyPlayability?.audioOnlyPlayabilityRenderer
+  return {
+    matched: video?.videoId === id,
+    audioOnlyPlayabilityRenderer: !!grant,
+    audioOnlyAllowed: grant?.audioOnlyAvailability === 'FEATURE_AVAILABILITY_ALLOWED',
+    liveStreamability: !!status?.liveStreamability, live: live(data),
+    postLiveDvr: !!video?.isPostLiveDvr,
+    ...advertising(data)
+  }
+}
+
 // Only a Music play button or primary watch endpoint for this exact video
 // can contribute playerParams. Never persist navigation or tracking data.
 export class PlayerHints {
