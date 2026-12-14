@@ -1,0 +1,62 @@
+# Third-party notices
+
+This independent plugin is distributed under AGPL-3.0-or-later. The SDK declaration in `sdk/coda.d.ts` is an unmodified copy from [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda/tree/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/PluginSDK) by the Coda contributors, AGPL-3.0-or-later. SHA-256 is `e3d6f99096381d57af2e6767c75d23265165ccacba126be380bd1e178caf087e`. See LICENSE. The SDK credits Folium 2 source modules in [folia-major](https://github.com/chthollyphile/folia-major).
+
+The implementation was written in TypeScript after studying the following projects. No host, third-party player, media samples or third-party runtime library is bundled.
+
+- [YouTube.js](https://github.com/LuanRT/YouTube.js/tree/0868d70cb47d48029cdffa6bc3e2b314c8601676), MIT. Music tabs and navigation, client context and comments.
+- [ytmusicapi](https://github.com/sigma67/ytmusicapi/tree/28e00ddc0fffb69d65656d18af35845d656b3096), MIT. Request parameters, pagination, playlist edits and lyric fields.
+- [Metrolist](https://github.com/MetrolistGroup/Metrolist/tree/e090e8a8e343a17ee0e5a4a8bd33418fe7a80230), GPL-3.0. Playback failure handling reference only.
+- FeoEarth/Coda_Android, AGPL-3.0-or-later. Read-only compatibility reference. Its code and build materials are not distributed.
+
+YouTube, YouTube Music and Google are trademarks of Google LLC. The hand-drawn ring and play glyph identifies the service. This plugin is unaffiliated with Google or the Coda authors. Rights in service content remain with the respective owners.
+
+TypeScript, esbuild and fflate are development tools. Their versions and integrity hashes are recorded in package-lock.json.
+
+## YouTube.js
+
+MIT License
+
+Copyright (c) 2021 LuanRT
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## ytmusicapi
+
+MIT License
+
+Copyright (c) 2026 sigma67
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

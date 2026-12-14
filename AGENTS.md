@@ -1,0 +1,8 @@
+# YouTube Music for Coda
+
+- Only edit, build, commit and release in FeoEarth/Codaplugin_YTMusic. Treat host checkouts as read-only. Never open host PRs.
+- Keep the original Coda SDK declaration intact in sdk/. Record the upstream revision and checksum in THIRD_PARTY.md. Check capability signatures against both hosts. Register only implemented members.
+- Use TypeScript and the Coda bridge. No runtime packages, eval, remote code, Node or browser-only globals. Keep transport, parsing and feature logic separate.
+- Never log credentials, user content, tracking parameters or media URLs. Keep sessions in host account storage. Never bypass playback restrictions. Do not replay writes. Use test doubles for mutations.
+- Run npm ci, npm test, npm run engines and npm run live per README. Report skipped or restricted tests. Never commit captures, live credentials or node_modules.
+- Build reproducibly with npm run build. Keep index.json consistent with the release ZIP. Actions is manual only. Do not dispatch workflows without explicit authorization.
