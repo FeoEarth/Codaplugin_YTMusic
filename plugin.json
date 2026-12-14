@@ -2,7 +2,7 @@
   "coda": 1,
   "id": "youtube-music",
   "name": "YouTube Music",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "FeoEarth",
   "description": {
     "zh-Hans": "非官方 YouTube Music 音乐库、发现与歌词。仅支持平台授权的直连音频。",
@@ -12,8 +12,8 @@
   "main": "index.js",
   "host": ">=0.1.7",
   "locales": "locales",
-  "permissions": ["net", "ui.web"],
-  "hosts": ["youtubei.googleapis.com", "music.youtube.com", "youtube.com", "s.youtube.com"],
+  "permissions": ["net", "ui.web", "files.pick"],
+  "hosts": ["youtubei.googleapis.com", "music.youtube.com", "youtube.com", "s.youtube.com", "oauth2.googleapis.com"],
   "repository": "https://github.com/FeoEarth/Codaplugin_YTMusic",
   "bugs": "https://github.com/FeoEarth/Codaplugin_YTMusic/issues",
   "updateURL": "https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/update.json",
@@ -31,9 +31,9 @@
       "coda.home@1", "coda.charts@1", "coda.browse@1", "coda.comments@1"
     ],
     "enableNotice": {
-      "zh-Hans": "非官方插件。可直接使用游客模式。网页登录会向插件授权 YouTube 会话。受保护或含广告的音源无法在 Coda 播放。",
-      "zh-Hant": "非官方外掛。可直接使用訪客模式。網頁登入會向外掛授權 YouTube 工作階段。受保護或含廣告的音源無法在 Coda 播放。",
-      "en": "Unofficial. Guest access is available. Web sign-in shares a YouTube session with the plugin. Protected and ad-supported streams cannot play in Coda."
+      "zh-Hans": "非官方插件。游客可直接使用。「网页登录」选择本人的 YouTube 会话 JSON、桌面 OAuth 请求或 webview.json。勿分享凭据。受保护或含广告的音源无法在 Coda 播放。",
+      "zh-Hant": "非官方外掛。訪客可直接使用。「網頁登入」選擇本人的 YouTube 工作階段 JSON、桌面 OAuth 請求或 webview.json。勿分享憑證。受保護或含廣告的音源無法在 Coda 播放。",
+      "en": "Unofficial. Guests welcome. Web sign-in accepts your own YouTube session JSON, a desktop OAuth request or webview.json. Keep credentials private. Protected and ad-supported streams cannot play in Coda."
     }
   }]
 }

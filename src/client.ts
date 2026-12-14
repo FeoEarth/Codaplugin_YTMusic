@@ -1,4 +1,6 @@
 import type { Coda, CodaResponse, FetchInit } from '../sdk/coda'
+import type { OAuth } from './oauth'
+import type { CookieLogin } from './session'
 import { type Raw, rows, str, errorCode } from './tree'
 
 export const origin = 'https://music.youtube.com'
@@ -7,7 +9,16 @@ const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms
 type Read = 'music/get_queue' | 'browse' | 'search' | 'music/get_search_suggestions' | 'next' | 'player' | 'account/account_menu'
 type Write = 'playlist/create' | 'playlist/delete' | 'browse/edit_playlist' |
   'like/like' | 'like/removelike' | 'subscription/subscribe' | 'subscription/unsubscribe'
-export type Login = { cookie: string, secret: string, userid?: string }
+export type Login = CookieLogin | OAuth
+
+export function signedIn(data: Raw): boolean | undefined {
+  const context = data.responseContext
+  const feedback = rows(context?.serviceTrackingParams).filter(x => x.service === 'GFEEDBACK')
+  const flags = feedback.flatMap(x => rows(x.params)).filter(p => p.key === 'logged_in')
+  const loggedOut = context?.mainAppWebResponseContext?.loggedOut
+  if (loggedOut === true || flags.some(p => String(p.value) === '0')) return false
+  if (loggedOut === false || flags.some(p => String(p.value) === '1')) return true
+}
 
 function failure(status: number) {
   switch (status) {
@@ -92,14 +103,17 @@ export class Client {
     }
   }
 
-  private headers(target: string) {
+  private headers(target: string, bearer?: string) {
     const headers: Record<string,string> = { Origin: origin }
-    if (this.login && target === origin) {
+    if (bearer && target === origin) {
+      headers.Authorization = 'Bearer ' + bearer
+      headers['X-Goog-Request-Time'] = String(Math.floor(Date.now() / 1000))
+    } else if (this.login?.kind === 'cookie' && target === origin) {
       const t = Math.floor(Date.now() / 1000)
       const digest = this.coda.crypto.sha1(t + ' ' + this.login.secret + ' ' + origin, 'hex')
       headers.Authorization = 'SAPISIDHASH ' + t + '_' + digest
       headers.Cookie = this.login.cookie
-      headers['X-Goog-AuthUser'] = '0'
+      headers['X-Goog-AuthUser'] = this.login.authUser
       headers['X-Origin'] = origin
     }
     return headers
@@ -143,26 +157,35 @@ export class Client {
     const target = this.login && !timed ? origin : guestAPI
     const version = timed ? '7.21.50' : '1.' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.01.00'
     const client: Raw = { clientName: timed ? 'ANDROID_MUSIC' : 'WEB_REMIX', clientVersion: version, hl: this.language }
-    const headers = this.headers(target)
-    headers['X-YouTube-Client-Name'] = timed ? '21' : '67'
-    headers['X-YouTube-Client-Version'] = version
-    if (this.visitor && !timed) headers['X-Goog-Visitor-Id'] = client.visitorData = this.visitor
+    const oauth = this.login?.kind === 'oauth' && !timed ? this.login : undefined
+    const access = oauth ? (await oauth.credentials()).access : undefined
+    this.check()
+    if (this.visitor && !timed) client.visitorData = this.visitor
     if (cursor && !/^[a-zA-Z0-9_%=+./-]+$/.test(cursor)) this.fail('pagination')
     const query = cursor ? '&ctoken=' + cursor + '&continuation=' + cursor : ''
-    const res = await this.request(target + '/youtubei/v1/' + path + '?prettyPrint=false' + query, {
-      method: 'POST', headers, json: { ...body, context: { client } }
-    }, !write)
-    let d: Raw
-    try { d = await res.json() } catch { this.fail('invalid-response') }
-    this.check()
-    if (!d || typeof d !== 'object' || Array.isArray(d) || !Object.keys(d).length) this.fail('invalid-response')
-    if (d.error) this.fail(failure(Number(d.error.code)))
-    const context = d.responseContext
-    const feedback = rows(context?.serviceTrackingParams).find(x => x.service === 'GFEEDBACK')
-    const guest = rows(feedback?.params).some(p => p.key === 'logged_in' && p.value === '0')
-    if (this.login && !timed && (guest || context?.mainAppWebResponseContext?.loggedOut === true)) {
-      this.fail('auth-required')
+    const send = async (bearer?: string) => {
+      const headers = this.headers(target, bearer)
+      headers['X-YouTube-Client-Name'] = timed ? '21' : '67'
+      headers['X-YouTube-Client-Version'] = version
+      if (client.visitorData) headers['X-Goog-Visitor-Id'] = client.visitorData
+      const res = await this.request(target + '/youtubei/v1/' + path + '?prettyPrint=false' + query, {
+        method: 'POST', headers, json: { ...body, context: { client } }
+      }, !write)
+      let data: Raw
+      try { data = await res.json() } catch { this.fail('invalid-response') }
+      this.check()
+      if (!data || typeof data !== 'object' || Array.isArray(data) || !Object.keys(data).length) this.fail('invalid-response')
+      if (data.error) this.fail(failure(Number(data.error.code)))
+      return data
     }
+    let d: Raw
+    try { d = await send(access) }
+    catch (e) {
+      if (write || !oauth || errorCode(e) !== 'auth-required') throw e
+      this.check()
+      d = await send((await oauth.credentials(access)).access)
+    }
+    if (this.login && !timed && signedIn(d) === false) this.fail('auth-required')
     if (rows(d.alerts).some(a => a.alertRenderer?.type === 'ERROR')) {
       this.fail(write ? 'write-failed' : 'not-found')
     }

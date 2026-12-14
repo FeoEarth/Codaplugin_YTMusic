@@ -4,3 +4,8 @@ dist/
 *.log
 *.key
 .DS_Store
+client_secret*.json
+cookies*.json
+request.json
+callback.json
+tools/oauth-desktop/oauth-desktop

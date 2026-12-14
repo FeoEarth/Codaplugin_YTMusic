@@ -11,7 +11,8 @@ export const reply = (body, status = 200, headers = {}) => ({
   headers: { get(name) { return headers[name] ?? null } }
 })
 
-export function host(handler, { lang = 'en', platform = 'ios', openWebSession } = {}) {
+export function host(handler, { lang = 'en', platform = 'ios', openWebSession, openExternal,
+  inputs = [{ method: 'webview' }], files } = {}) {
   const table = JSON.parse(file('locales/' + lang + '.json'))
   const logs = []
   const calls = []
@@ -30,10 +31,18 @@ export function host(handler, { lang = 'en', platform = 'ios', openWebSession } 
       return handler(call)
     } },
     device: { platform },
-    ui: { openWebSession },
+    ui: { openWebSession, openExternal, toast: (...args) => logs.push(args) },
+    files: files ?? {
+      pick: async () => inputs.length ? 'chosen' : null,
+      read: async (_, offset, length) => {
+        const data = inputs.shift()
+        return Buffer.from(typeof data === 'string' ? data : JSON.stringify(data)).subarray(offset, offset + length)
+      }
+    },
     log: { warn: (...args) => logs.push(args), debug: (...args) => logs.push(args) },
-    crypto: { sha1: (x, enc) => createHash('sha1').update(x).digest(enc), randomBytes },
-    codec: { base64: { encode: x => Buffer.from(x).toString('base64url') } },
+    crypto: { sha1: (x, enc) => createHash('sha1').update(x).digest(enc), sha256: (x, enc) => createHash('sha256').update(x).digest(enc === 'bytes' ? undefined : enc), randomBytes },
+    codec: { utf8: { decode: x => Buffer.from(x).toString('utf8') },
+      hex: { encode: x => Buffer.from(x).toString('hex') }, base64: { encode: x => Buffer.from(x).toString('base64url') } },
     i18n: { language: () => lang, text: k => table[k] ?? k }
   }
   const module = { exports: {} }

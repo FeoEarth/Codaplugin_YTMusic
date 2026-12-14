@@ -1,61 +1,62 @@
-# YouTube Music 1.0.0 验证记录
+# YouTube Music 1.1.0 for Coda
 
-2026-12-14，Linux x86-64。插件使用 Coda v1 格式，独立版本 1.0.0。无作者签名。
+本版重构账号登录。**「网页登录」会先打开系统文件选择器。** 现有 1.0.0 的有效会话仍可恢复。升级增加 `files.pick` 权限和 Google 令牌域名，宿主可能要求重新确认。
 
-**当前不能保证在 Coda 内播放 YouTube Music。** 游客播放器样本返回 HTTP 200 和 `OK`，4 条音轨均带 `signatureCipher`，直连音轨 0 条，广告位 2 个。插件返回 `no-stream`，未下载音频，未规避访问控制。登录及会员账号下能否获得可用的授权直连音轨尚未验证。
+- iOS、iPadOS、macOS 和 Android 可选择本人的 YouTube 专用会话 JSON，无需配置 Google Cloud。导入后请删除明文副本。
+- 若使用原有隔离网页，先保存并选择 [webview.json](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.1.0/login/webview.json)。此文件不含凭据。Google 可能拒绝嵌入式登录。
+- macOS 新增实验性系统浏览器 OAuth 2.0 授权码流程，采用 PKCE S256。需要自己控制的 Desktop 客户端及本仓库的本地回调工具。移动端未启用桌面回环或电视设备授权。
+- 所有登录都需通过账号和私有歌单库检查。支持令牌刷新、轮换、按账号隔离、取消、退出及宿主发起的 OAuth 撤销。
 
-## 发布文件
+**真人账号登录和私有接口尚未实测。** 未借用第三方应用凭据，未提供免配置的一键 Google OAuth。[登录指南及认证机制审计](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.1.0/LOGIN.md)包含文件格式、操作步骤、安全提醒和平台限制。
 
-安装包随版本标签存放，以下下载链接直接读取标签中的文件。订阅和更新无需访问 GitHub Release 附件服务。
+## 下载与订阅
 
-- [插件](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.0.0/youtube-music.codaplugin)
-- [本版 index.json](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.0.0/index.json)
-- [本版 update.json](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.0.0/update.json)
+- [youtube-music.codaplugin](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.1.0/youtube-music.codaplugin)
 - [持续订阅地址](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json)
-- [版本校验文件](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.0.0/SHA256SUMS)
-- [完整源码](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/v1.0.0)
+- [本版 index.json](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.1.0/index.json) 和 [update.json](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.1.0/update.json)
+- [SHA256SUMS](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.1.0/SHA256SUMS) 和 [完整源码](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/v1.1.0)
 
-`youtube-music.codaplugin` SHA-256
+安装包直接读取版本标签内的文件，无需附件服务。安装包未做作者签名。ZIP 的 SHA-256 为
 
 ```text
-275be679f9e0e856fb2564dc8e846c702dd6b2442e6039972e92b336e3867f9b
+196f20dcce5c6989ecada938cd22a2ab631cf711bef09314bf7ec57f61350691
 ```
 
-## 已执行的验证
+## 联网实测
 
-| 检查 | 实测结果 |
+2026-12-14，Linux x86-64。未使用个人账号、客户端密钥或真实令牌。未对 YouTube 执行写入操作。
+
+| 检查 | 结果 |
 | --- | --- |
-| 原版 SDK | 取自 Wow-CaiCai/Coda 主分支 `1e8deb6`，逐字节保留 coda.d.ts。严格类型检查通过。 |
-| 离线回归 | `npm test` 通过 17 项测试，未跳过。包括 ZIP、订阅摘要、清单与注册表、机密字段过滤、限流、请求合并、登录取消、账号隔离、分页循环、重复曲目及部分写入失败。 |
-| JavaScriptCore | Linux JavaScriptCoreGTK 2.54.3 加载原版 PluginHostPreload 中的 JavaScript。ios、macos 两个配置均覆盖全部 15 个能力、50 个方法。iPadOS 使用同一 ios 接口。 |
-| QuickJS | 2026-06-04 引擎加载 Android 宿主的 JavaScript 预加载脚本，覆盖同一组 15 个能力、50 个方法。 |
-| 真实数据回放 | 在两个引擎回放游客搜索、目录、榜单、分类和电台响应。QuickJS 测试设置 96 MiB 堆限制。未将抓取内容放入源码或安装包。 |
-| 依赖与流程 | npm audit 发现 0 项已知漏洞。actionlint 1.7.12 本地静态检查通过。从暂存的源码在独立目录重新安装依赖，切换时区构建的包与索引逐字节一致。构建和发布使用本地命令，未运行 GitHub Actions。 |
+| Google 授权元数据 | HTTP 200，确认授权、换码与撤销端点及 S256 支持 |
+| 无客户端、无授权码的换码请求 | HTTP 400，`invalid_request`，确认服务拒绝缺少凭据的请求 |
+| `youtubei.googleapis.com` 匿名账号菜单与歌单库 | 均为 HTTP 200，均有 `logged_in=0`，未出现活动账号。登录实现拒绝该响应 |
+| `music.youtube.com` 账号菜单与歌单库 | 网络代理拒绝 CONNECT，HTTP 403。没有收到站点响应，无法据此判断平台是否接受凭据 |
 
-引擎测试读取对应宿主的预加载脚本并替换原生回调，使用合成的登录、加密、网络与写操作响应。它验证插件注册、跨桥调用、JSON 序列化和结果处理，不涵盖 Swift、JNI、钥匙串、WebView、播放器与设备 UI。
+使用安装包运行 `npm run live`，由 curl 实现游客只读网络桥。每轮覆盖搜索、目录、列表续页、首页推荐、电台、相似歌曲、排行榜、分类、歌词与评论。三轮歌词样本均为纯文本。测试计数包含复用的响应和多请求操作。
 
-## 游客联网检查
-
-`npm run live` 从安装包加载入口，在 Node 测试环境中用 curl 实现宿主请求桥，只向 Google 的 `youtubei.googleapis.com` 发起游客只读请求。未发送账号凭据、写请求或播放统计。当前环境连接 `music.youtube.com` 时被代理拒绝，未能验证账号路径。
-
-| 语言 | 请求数 | 通过 | 受限 | 失败 |
+| 语言 | 请求 | 通过 | 受限 | 失败 |
 | --- | ---: | ---: | ---: | ---: |
-| English | 29 | 30 | 1 | 0 |
+| English | 27 | 30 | 1 | 0 |
 | 简体中文 | 29 | 30 | 1 | 0 |
-| 繁體中文 | 27 | 30 | 1 | 0 |
+| 繁體中文 | 29 | 30 | 1 | 0 |
 
-检查会复用响应，也有单项需要多次请求。每轮的 30 个通过项均取得非空解析结果。数据和可用性可能随地区、内容及平台版本变化。
+三轮直连音频均受限。播放器返回 HTTP 200 和 `OK`，每次 4 条音频均带 `signatureCipher`，直连音轨 0 条，广告位 2 个。插件返回 `no-stream`，没有下载音频或规避限制。
 
-- 歌曲、歌单、专辑、歌手搜索，歌曲续页、建议词与多首歌曲补全。
-- 专辑曲目、歌手详情、歌手歌曲、专辑首屏、相似歌手、歌单可见曲目。
-- 排行榜、榜单预览、热门歌手、新专辑、分类入口、按 ID 和按名称获取分类歌单。
-- 首页、推荐曲目、推荐歌单、推荐种子电台、指定歌曲电台和相似曲目。
-- 歌词、热门评论首屏与续页、最新评论。最终三轮样本均返回纯文本。较早的简体中文测试中同一歌曲曾返回逐行时间轴。离线测试另核对毫秒时间转换。
-- 三轮受限项均为直连音频。受限项不计为播放成功。
+## 本地与兼容性验证
 
-## 未实测与协议边界
+| 检查 | 结果 |
+| --- | --- |
+| 协议与源码 | 原版 Coda SDK v1，最低宿主 0.1.7。声明文件与上游 `1e8deb6` 逐字节相同，TypeScript 严格检查通过。两端宿主只读 |
+| 离线自动测试 | `npm test` 30 项通过，0 跳过。含身份与库双重检查、域名和配对校验、回调错配、退出与取消、刷新合并、连续轮换、授权错误脱敏、禁止重放写操作、打包与索引 |
+| JavaScriptCore 与 QuickJS | JavaScriptCoreGTK 2.54.3 使用 Coda 原版预加载脚本，覆盖 ios 与 macos 配置。iPadOS 共用 ios 接口。QuickJS 2026-06-04 使用 Android 宿主预加载脚本。每个配置均执行 15 个能力、52 个方法 |
+| 本地 OAuth 工具 | Go 1.27.5 的 4 项测试通过竞态检测和 `go vet`，交叉编译 macOS arm64 与 amd64 成功。集成检查使用真实回环监听器和临时文件，对接安装包，核对挑战值、拒绝合成授权码并验证文件清理 |
+| 构建与发布 | `npm audit` 已知漏洞 0 项，actionlint 本地静态检查通过。独立目录重新安装依赖并跨时区构建，安装包与元数据逐字节相同。未运行 GitHub Actions |
 
-- 未安装到真实 iPhone、iPad、Mac 或 Android 设备。尚无通过宿主安装、系统权限弹窗、平台登录及音频输出的端到端结论。
-- 未使用个人 Google 账号。网页登录、会话恢复与多账号、会员标记、个性化内容、私有音乐库、收藏、历史及歌单增删改仅验证了模拟响应。Google 可能拒绝嵌入式登录。过期后需要重新登录。
-- 未执行真实跨平台写入、双向歌单迁移、音源切换、歌词融合或播放上报。迁移和跨源匹配由宿主调度。未测试极长列表在真机的性能，完整读取超过 50 页或被宿主中止时不会返回不完整的成功结果。
-- 原版评论接口会重映射非数字 ID，评论只读。同步歌词只用服务返回的真实时间。未实现按字时间生成、第三方转发、受保护内容解密或平台限制规避。
+引擎检查运行真实 JavaScript 预加载代码，原生文件选择、网页、网络和加密回调使用测试替身。另用 Node 加密模块核对 PKCE。Cookie、macOS OAuth 的音乐库、个性化推荐、收藏、歌单读取与编辑、会员标记均只做了合成响应回归。会员状态缺少明确布尔值时保持未知。
+
+## 尚未验证
+
+- 未在真实 iPhone、iPad、Mac 或 Android 设备上安装并完成文件选择、网页登录、系统浏览器授权、回调、密钥存储或多账号恢复。
+- 无可用的本人 Google OAuth 客户端和账号会话，未证实 Google 会颁发可访问当前 InnerTube 的桌面令牌，也未验证具体账号所需的最小 Cookie 集、令牌续期与撤销。
+- 未执行真实歌单或收藏写入、跨平台迁移、平台播放上报、音频实播、音源切换或宿主歌词融合。

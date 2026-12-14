@@ -11,8 +11,8 @@ test('ZIP, exact permission set, subscription and update SHA-256', () => {
   assert.equal(manifest.coda, 1)
   assert.equal(manifest.main, 'index.js')
   assert.equal(version, read('package.json').version)
-  assert.deepEqual(manifest.permissions, ['net', 'ui.web'])
-  assert.deepEqual(manifest.hosts.sort(), ['music.youtube.com', 's.youtube.com', 'youtube.com', 'youtubei.googleapis.com'])
+  assert.deepEqual(manifest.permissions, ['net', 'ui.web', 'files.pick'])
+  assert.deepEqual(manifest.hosts.sort(), ['music.youtube.com', 'oauth2.googleapis.com', 's.youtube.com', 'youtube.com', 'youtubei.googleapis.com'])
   const locales = readdirSync('locales').map(n => 'locales/' + n)
   assert.deepEqual(Object.keys(archive).sort(), ['LICENSE', 'THIRD_PARTY.md', 'index.js', 'plugin.json', ...locales].sort())
   const table = JSON.parse(file('locales/en.json'))
@@ -38,14 +38,15 @@ test('ZIP, exact permission set, subscription and update SHA-256', () => {
 test('every registered method runs using offline responses', async () => {
   const ctx = vm.createContext({})
   vm.runInContext(readFileSync('test/contract.js', 'utf8'), ctx)
-  const app = host(c => reply(ctx.fixture.network(c.url, c, c.json)), {
+  const app = host(c => reply(ctx.fixture.network(c.url, { headers: {}, ...c }, c.form || c.json)), {
+    platform: 'macos', inputs: ctx.fixture.inputs(), openExternal: ctx.fixture.opened,
     openWebSession: async () => ({ cookies: ctx.fixture.cookies })
   })
   assert.equal(app.definition.id, manifest.sources[0].id)
   assert.deepEqual(Object.keys(app.caps).sort(), [...manifest.sources[0].requires].sort())
   const registry = Object.fromEntries(Object.entries(app.caps).map(([cap, methods]) =>
     [cap, { members: Object.keys(methods).filter(k => typeof methods[k] === 'function') }]))
-  const summary = await ctx.scenario((cap, method, args) => app.caps[cap][method](...args), registry)
-  assert.match(summary, /^PASS 15 capabilities, 50 methods$/)
+  const summary = await ctx.scenario((cap, method, args) => app.caps[cap][method](...args), registry, 'macos')
+  assert.match(summary, /^PASS 15 capabilities, 52 methods$/)
   app.dispose()
 })

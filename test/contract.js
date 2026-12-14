@@ -48,7 +48,20 @@
     { name: '__Secure-3PAPISID', value: creds.api, domain: '.youtube.com' },
     { name: '__Secure-3PSID', value: creds.sid, domain: '.youtube.com' }
   ]
-  let reports = 0, edits = 0
+  let reports = 0, edits = 0, revoked = 0
+  const scope = 'https://www.googleapis.com/auth/youtube'
+  const state = 'a'.repeat(64)
+  const redirect = 'http://127.0.0.1:49100/'
+  function inputs() {
+    return [{ method: 'webview' }, cookies.slice(1), {
+      method: 'oauth-desktop', port: 49100, clientId: '100-test.apps.googleusercontent.com',
+      clientSecret: 'test-secret', state, deadline: Date.now() + 240000
+    }, { state, redirect, code: 'test-code' }]
+  }
+  function opened(url) {
+    assert(url.startsWith('https://accounts.google.com/o/oauth2/v2/auth?') && url.includes('code_challenge_method=S256') &&
+      url.includes('state=' + state) && !url.includes('test-secret'), 'external authorization')
+  }
   function assert(ok, message) { if (!ok) throw new Error(message) }
   function network(url, options, body) {
     assert(options.cookies === false && options.redirect === 'error', 'unsafe request')
@@ -58,7 +71,21 @@
       reports++
       return {}
     }
-    if (url.startsWith('https://music.youtube.com/')) {
+    if (url.startsWith('https://oauth2.googleapis.com/')) {
+      assert(!options.headers?.Authorization && !options.headers?.Cookie, 'token endpoint headers')
+      if (url.endsWith('/revoke')) { revoked++; return {} }
+      assert(url.endsWith('/token') && body.client_secret === 'test-secret', 'token endpoint')
+      if (body.grant_type === 'refresh_token') {
+        assert(body.refresh_token === 'test-renew', 'refresh body')
+        return { access_token: 'test-new', token_type: 'Bearer', expires_in: 3600 }
+      }
+      assert(body.code === 'test-code' && body.redirect_uri === redirect && body.code_verifier.length === 64, 'exchange')
+      return { access_token: 'test-access', refresh_token: 'test-renew', token_type: 'Bearer', expires_in: 3600, scope }
+    }
+    if (options.headers.Authorization?.startsWith('Bearer ')) {
+      assert(url.startsWith('https://music.youtube.com/') && !options.headers.Cookie &&
+        options.headers['X-Goog-Request-Time'] && !options.headers['X-Goog-AuthUser'], 'bearer isolation')
+    } else if (url.startsWith('https://music.youtube.com/')) {
       assert(options.headers.Cookie.endsWith('=test-sid') && options.headers.Authorization.startsWith('SAPISIDHASH '), 'missing session')
     } else assert(!options.headers.Cookie && !options.headers.Authorization, 'guest credentials')
     if (path === 'account/account_menu') return { activeAccountHeaderRenderer: {
@@ -89,7 +116,7 @@
       if (id === 'FEmusic_history' || id === 'FEmusic_home' || id === artist.id) return mixed
       if (['FEmusic_liked_playlists', 'FEmusic_liked_albums', 'FEmusic_library_corpus_artists',
         'FEmusic_moods_and_genres_category', 'FEmusic_charts', 'FEmusic_new_releases_albums'].includes(id)) {
-        return { contents: { gridRenderer: { items: group } } }
+        return { contents: { gridRenderer: { items: group } }, responseContext: { mainAppWebResponseContext: { loggedOut: false } } }
       }
     }
     assert(options.headers.Authorization, 'guest write')
@@ -107,8 +134,8 @@
     else assert(path === 'playlist/delete', 'unhandled request ' + path)
     return { status: 'STATUS_SUCCEEDED' }
   }
-  globalThis.fixture = { network, cookies }
-  globalThis.scenario = async function (invoke, registered) {
+  globalThis.fixture = { network, cookies, inputs, opened }
+  globalThis.scenario = async function (invoke, registered, platform) {
     const seen = new Set()
     async function call(cap, method, ...args) {
       const key = cap + '@1'
@@ -120,7 +147,11 @@
     const login = await auth('webLogin')
     assert(login.credentials.api === creds.api && login.credentials.userid === creds.userid, 'auth scope')
     await auth('cancelLogin')
-    await auth('restoreSession', login.credentials)
+    assert(await auth('refreshSession', creds) == null, 'cookie refresh')
+    await auth('revoke', creds)
+    const imported = await auth('webLogin')
+    assert(imported.credentials.kind === 'cookie' && imported.credentials.api === creds.api, 'imported session')
+    await auth('restoreSession', imported.credentials)
     assert((await auth('getProfile', creds)).nickname === 'One', 'profile')
     assert((await auth('getMembership', creds)).isMember === true, 'membership')
     assert(await auth('validate', creds) === 'valid', 'validate')
@@ -174,6 +205,25 @@
     let denied = false
     try { await edit('likeSong', song, true) } catch (e) { denied = e.code === 'auth-required' }
     assert(denied, 'logout')
+    if (platform === 'macos') {
+      const oauth = (await auth('webLogin')).credentials
+      assert(oauth.kind === 'oauth' && oauth.access === 'test-access' && !oauth.api, 'oauth login')
+      oauth.expiresAt = String(Date.now())
+      await auth('restoreSession', oauth)
+      const fresh = (await auth('refreshSession', oauth)).credentials
+      assert(fresh.access === 'test-new' && fresh.refresh === 'test-renew', 'renewed')
+      await auth('restoreSession', fresh)
+      assert((await auth('getMembership', fresh)).isMember, 'oauth membership')
+      assert((await call('library', 'getUserPlaylists')).length, 'oauth library')
+      assert((await call('library', 'getLikedSongs')).length, 'oauth liked')
+      assert((await call('recommendations', 'getRecommendedSongs', 3)).length, 'oauth home')
+      assert((await cat('getPlaylistDetail', playlist)).isOwned, 'oauth playlist')
+      await edit('likeSong', song, true)
+      await edit('renamePlaylist', playlist, 'New')
+      await auth('revoke', fresh)
+      assert(revoked === 1, 'revoke')
+      await auth('logout')
+    }
     for (const [id, cap] of Object.entries(registered)) {
       for (const member of cap.members) assert(seen.has(id + '.' + member), 'untested ' + id + '.' + member)
     }

@@ -20,5 +20,13 @@
   "write-failed": "平台未確認變更，請重新整理後再試。",
   "partial-write": "部分批次已完成，請重新整理歌單後再試。",
   "invalid-name": "請輸入歌單名稱。",
-  "playlist-changed": "歌單已變更或有同曲重複項，請重新整理後再選取。"
+  "playlist-changed": "歌單已變更或有同曲重複項，請重新整理後再選取。",
+  "pick-session": "請選擇本人的 YouTube 工作階段 JSON、macOS 的 request.json 或 webview.json。",
+  "pick-callback": "在系統瀏覽器中完成授權，再選擇同一資料夾的 callback.json。",
+  "session-file": "請選擇有效的 YouTube 專用工作階段 JSON，上限 32 KiB。請勿分享該檔案。",
+  "oauth-desktop": "桌面 OAuth 僅限 macOS 版 Coda。此裝置可匯入本人的 YouTube 工作階段。",
+  "oauth-client": "請檢查 Google 桌面應用程式 OAuth 用戶端設定。",
+  "oauth-callback": "授權回呼缺失、過期或不符，請重新發起授權。",
+  "oauth-failed": "Google 授權未取得可續期的 YouTube 憑證，請檢查授權後重試。",
+  "library-denied": "無法確認 YouTube Music 音樂庫存取權限，已停止登入。"
 }

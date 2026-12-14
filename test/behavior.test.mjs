@@ -45,13 +45,15 @@ test('merge in-flight reads, isolate sessions and discard late responses', async
 
 test('foreign cookies and header injection are rejected, abandoned logins cannot activate', async () => {
   let complete
-  const app = host(() => { throw Error() }, { openWebSession: () => new Promise(resolve => { complete = resolve }) })
+  const app = host(() => { throw Error() }, { inputs: [{ method: 'webview' }, { method: 'webview' }], openWebSession: () => new Promise(resolve => { complete = resolve }) })
   const auth = app.caps['auth@1']
   const pending = auth.webLogin()
+  await new Promise(resolve => setImmediate(resolve))
   await auth.cancelLogin()
   complete({ cookies: [] })
   await assert.rejects(pending, code('cancelled'))
   const wrong = auth.webLogin()
+  await new Promise(resolve => setImmediate(resolve))
   complete({ cookies: ['__Secure-3PAPISID', '__Secure-3PSID'].map(name =>
     ({ name, value: 'sensitive', domain: 'youtube.com.example.org' })) })
   await assert.rejects(wrong, code('auth-required'))

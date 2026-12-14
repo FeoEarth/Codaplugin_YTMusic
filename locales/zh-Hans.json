@@ -20,5 +20,13 @@
   "write-failed": "平台未确认更改，请先刷新再重试。",
   "partial-write": "部分批次已完成，请刷新歌单后再重试。",
   "invalid-name": "请输入歌单名称。",
-  "playlist-changed": "歌单已变化或有同曲重复项，请刷新后重新选择。"
+  "playlist-changed": "歌单已变化或有同曲重复项，请刷新后重新选择。",
+  "pick-session": "请选择本人的 YouTube 会话 JSON、macOS 的 request.json 或 webview.json。",
+  "pick-callback": "在系统浏览器中完成授权，再选择同一目录下的 callback.json。",
+  "session-file": "请选择有效的 YouTube 专用会话 JSON，上限 32 KiB。请勿分享该文件。",
+  "oauth-desktop": "桌面 OAuth 仅限 macOS 版 Coda。此设备可导入本人的 YouTube 会话。",
+  "oauth-client": "请检查 Google 桌面应用 OAuth 客户端配置。",
+  "oauth-callback": "授权回调缺失、过期或不匹配，请重新发起授权。",
+  "oauth-failed": "Google 授权未取得可续期的 YouTube 凭据，请检查授权后重试。",
+  "library-denied": "无法确认 YouTube Music 音乐库访问权限，已停止登录。"
 }

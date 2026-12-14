@@ -1,5 +1,6 @@
 // Native calls are test doubles. The JS host preload and plugin are unmodified.
 const android = setup.device.platform === 'android'
+const inputs = fixture.inputs()
 let dispatch, registration
 let id = 0
 const callbacks = new Map()
@@ -21,21 +22,29 @@ function syncBridge(name, args) {
   switch (name) {
     case 'sources.register': registration = args[1].capabilities; return
     case 'settle': return done(...args)
-    case 'hash': case 'hex.encode': return 'mock'
+    case 'hash': return args[0] === 'sha256' ? 'challenge' : 'mock'
+    case 'hex.encode': return args[0] === 'test-nonce' ? 'b'.repeat(64) : 'mock'
     case 'random': return 'test-nonce'
-    case 'base64.encode': return typeof args[0] === 'string' ? args[0] : 'test-nonce'
+    case 'base64.encode': return args[0] === 'challenge' ? 'x'.repeat(43) : typeof args[0] === 'string' ? args[0] : 'test-nonce'
     case 'text.decode': return android ? JSON.stringify(response) : args[0]
-    case 'log': return
+    case 'log': case 'ui.toast': return
     default: throw new Error('Unhandled sync ' + name)
   }
 }
 let response
 function asyncBridge(name, key, args) {
   let result
-  if (name === 'ui.webSession') result = { cookies: fixture.cookies }
+  if (name === 'files.pick') result = 'test-handle'
+  else if (name === 'files.read') {
+    response = inputs.shift()
+    result = android ? 'e30=' : JSON.stringify(response)
+  } else if (name === 'ui.webSession') result = { cookies: fixture.cookies }
+  else if (name === 'ui.openExternal') { fixture.opened(args[0]); result = null }
   else if (name === 'net.fetch') {
     const init = args[0]
-    response = fixture.network(init.url, init, JSON.parse(args[1] || '{}'))
+    const body = init.url.startsWith('https://oauth2.googleapis.com/') ?
+      Object.fromEntries(args[1].split('&').map(p => p.split('=').map(decodeURIComponent))) : JSON.parse(args[1] || '{}')
+    response = fixture.network(init.url, init, body)
     result = { status: 200, headers: {}, body: android ? 'e30=' : JSON.stringify(response) }
   } else throw new Error('Unhandled async ' + name)
   Promise.resolve().then(() => turn('reply', [key, true, result]))
@@ -52,6 +61,6 @@ else globalThis.__coda_native__ = { setup, sync: syncBridge, async: asyncBridge,
 if (android) dispatch = globalThis.__coda_setup__('test', setup)
 // HOST PRELOAD
 pendingCall('activate', []).then(() => scenario((cap, name, args) =>
-  pendingCall('invoke', [setup.pluginID, cap, name, android ? args : JSON.stringify(args)]), registration))
+  pendingCall('invoke', [setup.pluginID, cap, name, android ? args : JSON.stringify(args)]), registration, setup.device.platform))
   .then(result => { turn('deactivate', []); print(result) })
   .catch(e => print('FAIL', e.code, e.message, e.stack))

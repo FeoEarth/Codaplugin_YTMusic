@@ -19,7 +19,7 @@ function music(api: Client): Capabilities {
 
 export const activate: Activate = coda => {
   let current = new Client(coda)
-  const { auth, cancel } = authentication(coda, login => {
+  const { auth, close } = authentication(coda, login => {
     current.dispose()
     current = new Client(coda, login)
     // Both v1 preload scripts dispatch through the registered definition.
@@ -29,5 +29,5 @@ export const activate: Activate = coda => {
     id: 'youtube-music', capabilities: { 'auth@1': auth, ...music(current) }
   }
   coda.sources.register(source)
-  return () => { cancel(); current.dispose() }
+  return () => { close(); current.dispose() }
 }
