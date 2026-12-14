@@ -6,7 +6,7 @@ The plugin was written in TypeScript after studying the following projects. No h
 
 - [YouTube.js](https://github.com/LuanRT/YouTube.js/tree/0868d70cb47d48029cdffa6bc3e2b314c8601676), MIT. Music tabs and navigation, client context, comments and authentication strategies.
 - [ytmusicapi](https://github.com/sigma67/ytmusicapi/tree/28e00ddc0fffb69d65656d18af35845d656b3096), MIT. Request parameters, pagination, playlist edits, lyric fields, account menu and authorization headers.
-- [Metrolist](https://github.com/MetrolistGroup/Metrolist/tree/e090e8a8e343a17ee0e5a4a8bd33418fe7a80230), GPL-3.0. Session management, cookie selection and playback failure handling.
+- [Metrolist](https://github.com/MetrolistGroup/Metrolist/tree/aba5397d16c38490d9b292a365abc58398d7ac26), GPL-3.0. Account selection and parsing, session management, cookie selection and playback failure handling.
 - [InnerTubeX](https://github.com/MetrolistGroup/innertubex/tree/96a4731632ef132eee52c8bdfd028c2dd62e194a), GPL-3.0. Read-only reference for Metrolist’s request context, account menu and selected channel response formats.
 - FeoEarth/Coda_Android, AGPL-3.0-or-later. Read-only compatibility reference. Its code and build materials are not distributed.
 

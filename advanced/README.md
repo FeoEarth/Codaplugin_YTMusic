@@ -1,6 +1,6 @@
 # 高级备用方案 · 导入本人的会话
 
-仅在网页登录无法使用且已有本人专用会话文件时考虑此方案。[下载 1.2.1 手动导入版](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.1/advanced/youtube-music-import.codaplugin)，用[校验清单](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.1/SHA256SUMS)核对。此包只在这里提供，不加入插件源。
+仅在网页登录无法使用且已有本人专用会话文件时考虑此方案。[下载 1.2.2 手动导入版](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.2/advanced/youtube-music-import.codaplugin)，用[校验清单](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.2/SHA256SUMS)核对。此包只在这里提供，不加入插件源。
 
 在 Coda 中从本地文件安装。导入版与正式版使用相同插件 ID 和平台 ID，会替换当前版本。请勿先卸载，以免丢失宿主保存的账号。宿主可能要求重新确认权限或选择已保存账号。只有在这个版本中，「网页登录」才会打开文件选择器。
 
@@ -22,4 +22,4 @@
 
 **文件应始终由本人保管。** 不要导出整个浏览器资料库、安装来历不明的扩展、粘贴他人提供的脚本或上传凭据。插件不接受密码、完整 HTTP 请求头、浏览器数据库、第三方 OAuth 配置或裸令牌。不要把任何凭据发给开发者或写进 issue。
 
-登录时仍会验证账号和音乐库。登录成功后可手动安装[同版本正式包](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.1/youtube-music.codaplugin)恢复直接网页登录。后续从订阅更新也会回到正式版。插件可以恢复相同格式的会话，宿主是否保留账号及重新授权由其安装策略决定。
+登录时仍会验证账号和音乐库。登录成功后可手动安装[同版本正式包](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.2/youtube-music.codaplugin)恢复直接网页登录。后续从订阅更新也会回到正式版。插件可以恢复相同格式的会话，宿主是否保留账号及重新授权由其安装策略决定。

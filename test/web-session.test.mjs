@@ -36,7 +36,9 @@ function privateLogs(app, error) {
 async function failed(app, code, stage, reason, status, apiStatus) {
   await assert.rejects(app.auth.webLogin(), e => {
     assert.equal(e.code, code)
-    assert.deepEqual({ ...e.details }, { stage, reason, ...(status && { status }), ...(apiStatus && { apiStatus }) })
+    const { code: diagnostic, ...fields } = e.details
+    assert.ok(Number.isInteger(diagnostic) && diagnostic >= 600 && diagnostic <= 807)
+    assert.deepEqual(fields, { stage, reason, ...(status && { status }), ...(apiStatus && { apiStatus }) })
     assert.ok(app.logs.some(row => row[0] === 'YTM auth' && row[1] === stage && row[2] === reason))
     assert.ok(e.message.startsWith('[' + [stage, status, apiStatus].filter(Boolean).join('/') + '] '))
     assert.ok(!e.message.endsWith(' ' + reason))
@@ -200,7 +202,7 @@ test('a missing channel handle is resolved only by the uniquely selected account
     privateLogs(app)
   }
   for (const [data, code, reason] of [
-    [page([other]), 'invalid-profile', 'identity-missing'],
+    [page([other]), 'invalid-profile', 'channel-unselected'],
     [page([{ ...selected, accountName: 'private-different' }]), 'invalid-profile', 'identity-conflict'],
     [page([selected, { ...other, isSelected: true }]), 'invalid-profile', 'identity-conflict'],
     [page([{ isSelected: true, email: 'private-mail', accountName: header.accountName }]), 'invalid-profile', 'identity-missing'],
@@ -294,4 +296,134 @@ test('the last verified visitor context survives the host profile call and is ke
   await assert.rejects(app.caps['library@1'].getUserPlaylists(), e => e.code === 'auth-required')
   assert.equal(app.calls.length, 7)
   privateLogs(app)
+})
+
+const noHandle = { accountName: { runs: [{ text: 'Private-' }, { text: 'name' }] }, email: 'private-mail' }
+const active = () => ({ actions: [{ openPopupAction: { popup: { multiPageMenuRenderer: {
+  header: { activeAccountHeaderRenderer: noHandle }
+} } } }] })
+const channelList = (...items) => ({ actions: [{ updateChannelSwitcherPageAction: { page: {
+  channelSwitcherPageRenderer: { contents: items.map(accountItemRenderer => ({ accountItemRenderer })) }
+} } }] })
+const channel = (sync, page = '') => ({
+  ...noHandle, isSelected: true,
+  serviceEndpoint: { selectActiveIdentityEndpoint: { supportedTokens: [
+    { accountSigninToken: { signinUrl: 'https://private-example.invalid/' } },
+    { pageIdToken: { pageId: page } },
+    { datasyncIdToken: { datasyncIdToken: sync } }
+  ] } }
+})
+const contextFor = id => ({ mainAppWebResponseContext: { loggedOut: false, datasyncId: id } })
+
+test('three HTTP 200 responses without a handle still need a stable selected identity plus a fourth private-library response', async () => {
+  let id = '||private-personal'
+  const app = setup({
+    '/': '<script>ytcfg.set({"LOGGED_IN":true,"DATASYNC_ID":"private-personal||","SESSION_INDEX":"1"});</script>',
+    [menu]: () => reply({ ...active(), responseContext: contextFor(id) }),
+    [list]: () => reply(channelList({ ...channel('private-other||private-personal'), isSelected: false }, channel(id))),
+    browse: { ...library, responseContext: contextFor('private-personal||') }
+  })
+  const { credentials } = await app.auth.webLogin()
+  assert.deepEqual(app.calls.map(x => x.path), ['/', menu, list, 'browse'])
+  assert.equal(app.calls.at(-1).json.browseId, 'FEmusic_liked_playlists')
+  assert.ok(app.calls.slice(1).every(c => c.headers['X-Goog-AuthUser'] === '1'))
+  assert.match(credentials.userid, /^ytm-[a-f0-9]{64}$/)
+  assert.doesNotMatch(JSON.stringify(credentials), /webHint|private-/)
+  assert.equal((await app.auth.getProfile(credentials)).userId, credentials.userid)
+  id = 'private-personal||'
+  assert.equal(await app.auth.validate(credentials), 'valid')
+  id = 'private-brand||private-personal'
+  assert.equal(await app.auth.validate(credentials), 'invalid')
+  assert.doesNotMatch(JSON.stringify(app.calls), /private-|ytm-[a-f0-9]{64}/)
+  privateLogs(app)
+})
+
+test('relocated and repeated selected rows keep one identity, including a channel page without a handle', async () => {
+  const picked = { ...channel('', 'private-brand'), isSelected: 'true' }
+  const nested = { actions: [
+    { newChannelSwitcherAction: { contents: [{ accountItemRenderer: picked }] } },
+    { getMultiPageMenuAction: { menu: { multiPageMenuRenderer: {
+      sections: [{ accountSectionListRenderer: { contents: [{ accountItemSectionRenderer: {
+        contents: [{ accountItem: picked }]
+      } }] } }]
+    } } } }
+  ] }
+  const app = setup({
+    [menu]: { actions: [{ relocated: { header: { activeAccountHeaderRenderer: noHandle } } }] },
+    [list]: nested
+  })
+  const result = await app.auth.webLogin()
+  assert.equal(result.nickname, 'Private-name')
+  assert.match(result.credentials.userid, /^ytm-[a-f0-9]{64}$/)
+  assert.equal(await app.auth.validate(result.credentials), 'valid')
+  assert.doesNotMatch(JSON.stringify(result.credentials), /private-(brand|mail|example)|accountSigninToken|pageIdToken/)
+  privateLogs(app)
+})
+
+test('business codes distinguish missing selection, conflicting identities, disabled channels and unverified libraries', async () => {
+  const current = channel('||private-personal')
+  const other = channel('private-brand||private-personal')
+  for (const [routes, code] of [
+    [{ [list]: { actions: [] } }, 736],
+    [{ [list]: channelList({ ...current, isSelected: false }) }, 737],
+    [{ [list]: channelList({ ...current, isDisabled: true }) }, 738],
+    [{ [list]: channelList(current, other) }, 734],
+    [{ [list]: channelList(channel('||private-personal','private-other')) }, 734],
+    [{ [list]: channelList({ ...noHandle, isSelected: true, hasChannel: false }) }, 733],
+    [{ [list]: channelList(channel('||')) }, 733],
+    [{ [list]: channelList(current), [menu]: { ...active(), responseContext: contextFor('private-other||') } }, 739],
+    [{ [list]: channelList(current), browse: { ...library, responseContext: contextFor('private-other||') } }, 769],
+    [{ [list]: channelList(current), browse: guest }, 758],
+    [{ [list]: channelList(current), browse: { contents: library.contents } }, 770],
+    [{ [list]: channelList(current), browse: { responseContext: signed } }, 771]
+  ]) {
+    const app = setup({ [menu]: active(), ...routes })
+    await assert.rejects(app.auth.webLogin(), e => {
+      assert.equal(e.details.code, code)
+      privateLogs(app, e)
+      return true
+    })
+    assert.equal(app.calls.length, code >= 750 ? 4 : 3)
+    await assert.rejects(app.caps['library@1'].getUserPlaylists(), e => e.code === 'auth-required')
+  }
+})
+
+test('neither a web hint nor an unselected account can take the place of an active identity', async () => {
+  const page = '<script>ytcfg.set({"SESSION_INDEX":2,"LOGGED_IN":true,"DATASYNC_ID":"||private-personal"});</script>'
+  for (const [routes, code] of [
+    [{ [menu]: { ...active(), responseContext: contextFor('private-wrong||') } }, 709],
+    [{ [list]: channelList({ ...channel('||private-personal'), isSelected: false }) }, 737],
+    [{ [list]: channelList({ ...noHandle, isSelected: true }) }, 733],
+    [{ [list]: channelList(channel('private-brand||private-personal')) }, 739],
+    [{ [menu]: guest }, 698],
+    [{ [menu]: { actions: [] } }, 702]
+  ]) {
+    const app = setup({ '/': page, [menu]: active(), ...routes })
+    await assert.rejects(app.auth.webLogin(), e => e.details.code === code)
+    assert.ok(app.calls.every(c => c.path !== 'browse'))
+    privateLogs(app)
+  }
+})
+
+test('a tokenless selected row requires two signed-in server identity confirmations, never a single page or menu hint', async () => {
+  const sync = contextFor('||private-subject')
+  const byName = channelList({ ...noHandle, isSelected: true })
+  const routes = {
+    [menu]: { ...active(), responseContext: sync },
+    [list]: { ...byName, responseContext: sync }
+  }
+  const app = setup(routes)
+  const { credentials } = await app.auth.webLogin()
+  assert.match(credentials.userid, /^ytm-[a-f0-9]{64}$/)
+  assert.equal(await app.auth.validate(credentials), 'valid')
+  privateLogs(app)
+  for (const change of [
+    { [menu]: active() }, { [list]: byName },
+    { [list]: { ...byName, responseContext: { mainAppWebResponseContext: { datasyncId: '||private-subject' } } } }
+  ]) {
+    const rejected = setup({ ...routes, ...change })
+    await assert.rejects(rejected.auth.webLogin(), e => e.code === 'invalid-profile' && e.details.code === 733)
+    assert.equal(rejected.calls.length, 3)
+    privateLogs(rejected)
+  }
 })

@@ -42,5 +42,10 @@
   "library-structure": "Signed in, but the private library response was unrecognized.",
   "identity-mismatch": "The active channel does not match the saved account.",
   "page-lost": "The sign-in page was interrupted. Open it again.",
-  "webview-unavailable": "An isolated login window is unavailable. Check the system WebView."
+  "webview-unavailable": "An isolated login window is unavailable. Check the system WebView.",
+  "channel-list": "The channel list format is unrecognized.",
+  "channel-unselected": "YouTube did not confirm a selected channel.",
+  "channel-disabled": "The selected channel is disabled.",
+  "channel-context": "The account identity changed during verification. Sign in again.",
+  "timeout": "The request timed out. Please try again."
 }

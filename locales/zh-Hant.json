@@ -42,5 +42,10 @@
   "library-structure": "已收到登入標記，但無法辨識私人播放清單庫結構。",
   "identity-mismatch": "目前頻道與已儲存的帳號不符，請重新登入。",
   "page-lost": "登入網頁已中斷，請重新開啟。",
-  "webview-unavailable": "無法開啟隔離登入視窗，請檢查系統 WebView。"
+  "webview-unavailable": "無法開啟隔離登入視窗，請檢查系統 WebView。",
+  "channel-list": "未辨識到頻道清單，請檢查外掛程式更新。",
+  "channel-unselected": "YouTube 未確認目前選取的頻道。",
+  "channel-disabled": "目前選取的頻道已停用。",
+  "channel-context": "驗證期間帳號身分不一致，請重新登入。",
+  "timeout": "要求逾時，請重試。"
 }

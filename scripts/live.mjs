@@ -66,7 +66,15 @@ await check('new albums', async () => (await browse.getNewAlbums(10, 0)).length)
 await check('categories', async () => (await explore.getShelves()).length)
 await check('category playlists', async () => (await explore.getSectionItems((await explore.getShelves())[0].id, 0, 6)).items.length)
 await check('category by name', async () => (await browse.getCategoryPlaylists((await explore.getShelves())[0].title, 'hot', 6, 0)).items.length)
-await check('home', async () => (await p['coda.home@1'].getHomeFeed()).playlists.length)
+await check('initial Android shelf', async () => (await explore.getSectionItems('推荐歌单', 0, 6)).items.length)
+await check('home + concurrent recommendations', async () => {
+  const before = app.calls.length
+  const [home, songs, lists] = await Promise.all([
+    p['coda.home@1'].getHomeFeed(), reco.getRecommendedSongs(), reco.getRecommendedCollections(6)
+  ])
+  console.log('  additional home requests', app.calls.length - before)
+  return songs.length && lists.length && home.playlists.length
+})
 await check('recommended tracks', async () => (await reco.getRecommendedSongs()).length)
 await check('recommended playlists', async () => (await reco.getRecommendedCollections(6)).length)
 await check('personal radio', async () => (await reco.getPersonalFm()).length)

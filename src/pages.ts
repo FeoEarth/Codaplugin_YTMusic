@@ -28,14 +28,14 @@ export function page<T>(source: T[], offset: number, limit: number, next = false
 // Convert a service cursor into the SDK's offset. Stop on repeated cursors and
 // refuse incomplete whole-list reads: callers may be about to migrate a playlist.
 export async function collect<T>(api: Client, path: 'browse' | 'search' | 'next', initial: Raw,
-  extract: (data: Raw) => { values: T[], next: string }, target = Infinity, key?: (item: T) => string, browseBody?: Raw) {
+  extract: (data: Raw) => { values: T[], next: string, bodyToken?: boolean }, target = Infinity, key?: (item: T) => string, browseBody?: Raw, deadline?: number) {
   const items: T[] = []
   const cursors = new Set<string>()
   const seen = new Set<string>()
   let data = initial
   for (;;) {
     api.check()
-    const { values, next } = extract(data)
+    const { values, next, bodyToken } = extract(data)
     for (const value of values) {
       if (key) {
         const id = key(value)
@@ -48,6 +48,8 @@ export async function collect<T>(api: Client, path: 'browse' | 'search' | 'next'
     if (cursors.has(next) || cursors.size >= 49) api.fail('pagination')
     if (items.length >= target) return { items, more: true }
     cursors.add(next)
-    data = browseBody ? await api.read(path, browseBody, { cursor: next }) : await api.read(path, { continuation: next })
+    data = browseBody && !bodyToken
+      ? await api.read(path, browseBody, { cursor: next, deadline })
+      : await api.read(path, { continuation: next }, { deadline })
   }
 }

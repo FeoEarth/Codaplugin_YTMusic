@@ -1,20 +1,24 @@
 import type { Capabilities, Playlist, Song } from '../sdk/coda'
 import type { Client } from './client'
 import { playlistTracks } from './catalog'
-import { parseItems } from './items'
-import { page, token } from './pages'
-import { findAll, first, label, str, unique } from './tree'
+import { explore } from './explore'
+import { listId, parseItems } from './items'
+import { page, shelf, token } from './pages'
+import { first, str, unique } from './tree'
 import { radio } from './watch'
 
-async function home(api: Client, fresh = false) {
+async function home(api: Client, need: 'songs' | 'playlists' | 'both', fresh = false) {
   const body = { browseId: 'FEmusic_home' }
-  const data = await api.read('browse', body, { fresh })
+  const options = { fresh, cache: 'home' as const, deadline: Date.now() + 15_000 }
+  const data = await api.read('browse', body, options)
   const root = first(data.contents, 'sectionListRenderer')
-  if (!root) return api.fail('invalid-response')
+  if (!root) return api.fail('invalid-response', { code: 841 })
   const { songs, playlists } = parseItems(root)
   const cursor = token(root)
-  if (cursor && (!songs.length || !playlists.length)) {
-    const more = await api.read('browse', body, { cursor, fresh })
+  // Playlist-only guest feeds can supply both blocks from a single real
+  // playlist. Do not fetch a continuation and that playlist speculatively.
+  if (cursor && !playlists.length && (need !== 'songs' || !songs.length)) {
+    const more = await api.read('browse', body, { cursor, ...options })
     const block = more.continuationContents?.sectionListContinuation
     if (block) {
       const extra = parseItems(block)
@@ -25,38 +29,35 @@ async function home(api: Client, fresh = false) {
   const collections = unique(playlists)
   // Guest home is often entirely playlists. Use tracks from the first real
   // recommendation, keeping its metadata and never inventing a daily playlist.
-  if (!songs.length && collections.length) {
-    songs.push(...(await playlistTracks(api, collections[0], 12, fresh)).songs.slice(0, 12))
+  if (need !== 'playlists' && !songs.length && collections.length) {
+    const featured = collections.find(p => p.type !== 'radio' && (p.id !== 'LM' || api.user))
+    if (featured) {
+      // The home preview needs only the first shelf, never a playlist crawl.
+      const params = str(featured.data?.params)
+      const preview = await api.read('browse', { browseId: 'VL' + listId(featured.id), ...(params && { params }) },
+        { cache: 'preview', deadline: options.deadline })
+      const block = shelf(preview, true)
+      if (!block) return api.fail('invalid-response', { code: 842 })
+      songs.push(...parseItems(block).songs.slice(0, 12))
+    } else if (collections[0].type === 'radio') {
+      songs.push(...(await radio(api, undefined, collections[0].id)).slice(0, 12))
+    }
   }
   if (!songs.length && !playlists.length) api.fail('invalid-response')
   return { songs: unique(songs), playlists: collections }
 }
 
-async function categories(api: Client) {
-  const data = await api.browse('FEmusic_moods_and_genres')
-  const shelves = findAll(data.contents, 'musicNavigationButtonRenderer').map(item => {
-    const ep = item.clickCommand?.browseEndpoint || item.navigationEndpoint?.browseEndpoint
-    return { id: str(ep?.params), title: label(item.buttonText), tier: 'styles' as const }
-  }).filter(s => s.id && s.title)
-  if (!shelves.length) api.fail('invalid-response')
-  return unique(shelves)
-}
-
-async function category(api: Client, id: string) {
-  const data = await api.browse('FEmusic_moods_and_genres_category', id)
-  if (!data.contents) api.fail('invalid-response')
-  return unique(parseItems(data.contents).playlists)
-}
-
 async function charts(api: Client) {
-  const data = await api.browse('FEmusic_charts')
+  const data = await api.read('browse', { browseId: 'FEmusic_charts' }, { cache: 'preview' })
   if (!data.contents) api.fail('invalid-response')
   return parseItems(data.contents)
 }
 
 export function discovery(api: Client): Capabilities {
-  async function recommended(): Promise<Song[]> { return (await home(api)).songs }
-  async function collections(limit: number): Promise<Playlist[]> { return (await home(api)).playlists.slice(0, limit) }
+  async function recommended(): Promise<Song[]> { return (await home(api, 'songs')).songs }
+  const listing = async (offset: number, limit: number) => page((await home(api, 'playlists')).playlists, offset, limit)
+  const sections = explore(api, listing)
+  async function collections(limit: number): Promise<Playlist[]> { return (await listing(0, limit)).items }
   return {
     'recommendations@1': {
       getRecommendedSongs: recommended,
@@ -75,16 +76,11 @@ export function discovery(api: Client): Capabilities {
         { slot: 'trending', title: api.text('picks'), layout: 'songs' }
       ],
       async getHomeFeed(refresh) {
-        const result = await home(api, refresh)
+        const result = await home(api, 'both', refresh)
         return { playlists: result.playlists, trending: result.songs }
       }
     },
-    'explore@1': {
-      getShelves: () => categories(api),
-      async getSectionItems(id, offset, limit) {
-        return page(await category(api, id), offset, limit)
-      }
-    },
+    'explore@1': sections['explore@1'],
     'coda.charts@1': {
       async getToplists() {
         return unique((await charts(api)).playlists).map(p => ({ ...p, type: 'chart' }))
@@ -100,12 +96,7 @@ export function discovery(api: Client): Capabilities {
         return page(unique(parseItems(data.contents).albums), offset, limit).items
       },
       async getTopArtists(limit) { return unique((await charts(api)).artists).slice(0, limit) },
-      async getCategoryPlaylists(name, _order, limit, offset) {
-        if (!name || /^(全部|all)$/i.test(name)) return page((await home(api)).playlists, offset, limit)
-        const match = (await categories(api)).find(s => s.title.toLowerCase() === name.toLowerCase())
-        if (!match) return api.fail('unsupported')
-        return page(await category(api, match.id), offset, limit)
-      }
+      ...sections['coda.browse@1']
     }
   }
 }

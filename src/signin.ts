@@ -1,5 +1,6 @@
 import type { Coda } from '../sdk/coda'
 import type { SignIn } from './auth'
+import { accountKey } from './account'
 import { origin } from './client'
 import { rejectAuth, trace } from './diagnostics'
 import { cookieLogin, type Credentials, fail, selectCookies, visitorId, webCookies } from './session'
@@ -30,7 +31,7 @@ function returnedIndex(coda: Coda, url: string): string | undefined {
 function pageConfig(coda: Coda, html: string, selected?: string, status?: number) {
   const scripts = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi
   const configs = /(?:^|;)\s*(?:window\.)?ytcfg\.set\s*\(\s*(\{[\s\S]*?\})\s*\)\s*;/g
-  let index = selected, visitor = ''
+  let index = selected, visitor = '', hint = ''
   for (const script of html.slice(0, 1024 * 1024).matchAll(scripts)) {
     for (const match of script[1].matchAll(configs)) {
       let config
@@ -43,9 +44,14 @@ function pageConfig(coda: Coda, html: string, selected?: string, status?: number
         index = String(value)
       }
       visitor = visitorId(config.VISITOR_DATA) || visitor
+      if (config.LOGGED_IN === true) {
+        const key = accountKey(coda, config.DATASYNC_ID)
+        if (key && hint && key !== hint) rejectAuth(coda, 'context', 'channel-context', status)
+        hint = key || hint
+      }
     }
   }
-  return { index, visitor }
+  return { index, visitor, hint }
 }
 
 // openWebSession has no ytcfg bridge. Read the same origin once, using only
@@ -70,10 +76,11 @@ async function context(coda: Coda, credentials: Credentials, selected: string | 
   check()
   if (status === 429) rejectAuth(coda, 'context', 'rate-limited', status)
   if (status === 401 || status === 403) rejectAuth(coda, 'context', 'api-denied', status)
-  const { index, visitor } = pageConfig(coda, html, selected, status)
+  const { index, visitor, hint } = pageConfig(coda, html, selected, status)
   if (!html) trace(coda, 'context', 'unavailable', status)
   trace(coda, 'context', selected !== undefined ? 'url-index' : index !== undefined ? 'page-index' : 'default-index', status)
   if (index !== undefined) credentials.authUser = index
+  if (hint) credentials.webHint = hint
   if (visitor) {
     credentials.visitor = visitor
     trace(coda, 'context', 'visitor-present')

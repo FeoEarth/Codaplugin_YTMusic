@@ -34,11 +34,12 @@ function failure(status: number) {
   }
 }
 
-// A client belongs to exactly one session. Disposal invalidates even reads already
-// awaiting native I/O. A cancelled QuickJS invocation may never get a callback,
-// so pending entries are leased and no request waits on an unbounded queue.
+// Native requests and timers belong to one invocation. Android can remove both
+// on cancel without settling the JS promise. Share data, never that promise.
+type Entry = { until: number, data?: Raw, completed: number }
+type ReadOptions = { fresh?: boolean, timed?: boolean, cursor?: string, deadline?: number, cache?: 'home' | 'directory' | 'preview' }
 export class Client {
-  private entries = new Map<string, { until: number, value: Promise<Raw> }>()
+  private entries = new Map<string, Entry>()
   private visitor = ''
   private nextSlot = 0
   private pausedUntil = 0
@@ -66,24 +67,55 @@ export class Client {
   }
   invalidate() { this.entries.clear() }
 
-  async read(path: Read, body: Raw, options: { fresh?: boolean, timed?: boolean, cursor?: string } = {}): Promise<Raw> {
+  async read(path: Read, body: Raw, options: ReadOptions = {}): Promise<Raw> {
     this.check()
     const key = JSON.stringify([path, body, options.cursor, !!options.timed])
+    const home = options.cache === 'home'
+    const directory = options.cache === 'directory'
+    const group = !!options.cache
     const hit = this.entries.get(key)
-    if (!options.fresh && hit && hit.until > Date.now()) return hit.value
-    const value = this.post(path, body, false, !!options.timed, options.cursor).then(result => result.data)
-    const entry = { until: Date.now() + 12_000, value }
+    if (hit && hit.until > Date.now()) {
+      if (hit.data && (!options.fresh || home && Date.now() - hit.completed < 1000)) {
+        this.entries.delete(key)
+        this.entries.set(key, hit)
+        return hit.data
+      }
+      if (!hit.data && (!options.fresh || home)) {
+        // A follower owns its timers. Give a healthy read a short opportunity
+        // to publish, then issue an independent read even if the owner vanished.
+        const delay = group ? 100 : 50
+        for (let n = 0; n < (group ? 15 : 4); n++) {
+          await wait(delay)
+          this.check()
+          const published = this.entries.get(key)
+          if (!published || published.until <= Date.now()) break
+          if (published.data) return published.data
+        }
+      }
+    }
+    const entry: Entry = { until: Date.now() + (group ? 1500 : 200), completed: 0 }
     this.entries.delete(key)
     this.entries.set(key, entry)
-    if (this.entries.size > 8) this.entries.delete(this.entries.keys().next().value!)
+    if (this.entries.size > 10) this.entries.delete(this.entries.keys().next().value!)
     try {
-      const result = await value
-      entry.until = Date.now() + (path === 'player' ? 12_000 : 45_000)
-      return result
+      const result = await this.post(path, body, false, !!options.timed, options.cursor, options.deadline)
+      this.check()
+      if (this.entries.get(key) === entry) {
+        entry.data = result.data
+        entry.completed = Date.now()
+        entry.until = entry.completed + (path === 'player' ? 12_000 : directory ? 300_000 : home ? 120_000 : 45_000)
+        if (!options.timed) this.updateVisitor(result.data)
+      }
+      return result.data
     } catch (e) {
       if (this.entries.get(key) === entry) this.entries.delete(key)
       throw e
     }
+  }
+
+  private updateVisitor(data: Raw) {
+    const visitor = visitorId(data.responseContext?.visitorData)
+    if (visitor) this.visitor = visitor
   }
 
   browse(browseId: string, params?: string, fresh = false) {
@@ -96,6 +128,7 @@ export class Client {
   async verify(path: Proof, body: Raw) {
     const result = await this.post(path, body, false, false)
     this.check()
+    this.updateVisitor(result.data)
     // Keep the last server-issued hint with this isolated candidate so the
     // host's subsequent getProfile call starts with the same context.
     if (this.login?.kind === 'cookie' && this.visitor) this.login.visitor = this.visitor
@@ -106,6 +139,7 @@ export class Client {
     this.requireUser()
     try {
       const { data } = await this.post(path, body, true, false)
+      this.updateVisitor(data)
       if (data.status && data.status !== 'STATUS_SUCCEEDED') this.fail('write-failed')
       if (path === 'playlist/create') {
         if (!str(data.playlistId)) this.fail('write-failed')
@@ -138,7 +172,20 @@ export class Client {
     return headers
   }
 
-  private async request(url: string, init: FetchInit, retry: boolean): Promise<CodaResponse> {
+  private async fetch(url: string, init: FetchInit, timeout: number) {
+    // Also bound a lost native callback when the invocation is still running.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const watchdog = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(this.coda.sources.error('timeout', this.text('timeout'), { code: 821 })), timeout + 300)
+    })
+    try {
+      return await Promise.race([
+        this.coda.net.fetch(url, { ...init, timeout, cookies: false, redirect: 'error' }), watchdog
+      ])
+    } finally { if (timer !== undefined) clearTimeout(timer) }
+  }
+
+  private async request(url: string, init: FetchInit, retry: boolean, deadline = Infinity): Promise<CodaResponse> {
     for (let attempt = 0; ; attempt++) {
       this.check()
       const now = Date.now()
@@ -148,13 +195,16 @@ export class Client {
       if (slot > now) await wait(slot - now)
       this.check()
       if (Date.now() < this.pausedUntil) this.fail('rate-limited')
+      const timeout = Math.min(7000, deadline - Date.now())
+      if (timeout < 250) this.fail('timeout', { code: 822 })
       let res: CodaResponse
       try {
-        res = await this.coda.net.fetch(url, { ...init, timeout: 7000, cookies: false, redirect: 'error' })
+        res = await this.fetch(url, init, timeout)
       } catch (e) {
         this.check()
         const code = errorCode(e)
         if (code === 'cancelled' || code === 'permission-denied') this.fail(code)
+        if (code === 'timeout') this.fail('timeout', { code: 821 })
         if (retry && !attempt) { await wait(350); continue }
         this.fail('network')
       }
@@ -173,7 +223,7 @@ export class Client {
     }
   }
 
-  private async post(path: Read | Proof | Write, body: Raw, write: boolean, timed: boolean, cursor?: string) {
+  private async post(path: Read | Proof | Write, body: Raw, write: boolean, timed: boolean, cursor?: string, deadline?: number) {
     // The mobile lyric renderer is public. No account data is sent for that request.
     const target = this.login && !timed ? origin : guestAPI
     const version = timed ? '7.21.50' : '1.' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.01.00'
@@ -183,7 +233,8 @@ export class Client {
     this.check()
     if (this.visitor && !timed) client.visitorData = this.visitor
     if (cursor && !/^[a-zA-Z0-9_%=+./-]+$/.test(cursor)) this.fail('pagination')
-    const query = cursor ? '&ctoken=' + cursor + '&continuation=' + cursor : ''
+    const encoded = cursor?.replace(/\+/g, '%2B')
+    const query = encoded ? '&ctoken=' + encoded + '&continuation=' + encoded : ''
     const send = async (bearer?: string) => {
       const headers = this.headers(target, bearer)
       headers['X-YouTube-Client-Name'] = timed ? '21' : '67'
@@ -191,7 +242,7 @@ export class Client {
       if (client.visitorData) headers['X-Goog-Visitor-Id'] = client.visitorData
       const res = await this.request(target + '/youtubei/v1/' + path + '?prettyPrint=false' + query, {
         method: 'POST', headers, json: { ...body, context: { client, ...(headers.Cookie && { user: {} }) } }
-      }, !write)
+      }, !write, deadline)
       const status = statusCode(res.status)
       if (!status) this.fail('invalid-response')
       let data: Raw
@@ -229,8 +280,6 @@ export class Client {
     if (rows(data.alerts).some(a => a.alertRenderer?.type === 'ERROR')) {
       this.fail(write ? 'write-failed' : 'not-found', { status, reason: 'alert' })
     }
-    const visitor = visitorId(data.responseContext?.visitorData)
-    if (!timed && visitor) this.visitor = visitor
     return result
   }
 

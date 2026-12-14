@@ -117,12 +117,12 @@
         : { contents: { musicDescriptionShelfRenderer: { description: txt('Test') } } }
       if (id === 'related') return { contents: [track(other)] }
       if (id === 'FEmusic_moods_and_genres') return { contents: [{ musicNavigationButtonRenderer: {
-        buttonText: txt('Chill'), clickCommand: { browseEndpoint: { params: 'one' } }
+        buttonText: txt('Chill'), clickCommand: { browseEndpoint: { browseId: 'FEmusic_fixture_category', params: 'one' } }
       } }] }
       if (id === 'VLLM' || id === 'VLPLone' || id === album.id) return list
       if (id === 'FEmusic_history' || id === 'FEmusic_home' || id === artist.id) return mixed
       if (['FEmusic_liked_playlists', 'FEmusic_liked_albums', 'FEmusic_library_corpus_artists',
-        'FEmusic_moods_and_genres_category', 'FEmusic_charts', 'FEmusic_new_releases_albums'].includes(id)) {
+        'FEmusic_fixture_category', 'FEmusic_charts', 'FEmusic_new_releases_albums'].includes(id)) {
         return { contents: { gridRenderer: { items: group } }, responseContext: { mainAppWebResponseContext: { loggedOut: false } } }
       }
     }

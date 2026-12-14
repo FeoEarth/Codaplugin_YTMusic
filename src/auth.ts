@@ -29,10 +29,10 @@ export function authentication(coda: Coda, signIn: SignIn, replace: (login?: Log
     return new OAuth(coda, c)
   }
   // The host also queries inactive accounts. Never install those credentials here.
-  async function account(login: Login, initial = false) {
+  async function account(login: Login, initial = false, webHint?: string) {
     const api = new Client(coda, login)
     if (initial) verifying = api
-    try { return await identity(api, initial) }
+    try { return await identity(api, initial, webHint) }
     finally {
       api.dispose()
       if (verifying === api) verifying = undefined
@@ -44,10 +44,10 @@ export function authentication(coda: Coda, signIn: SignIn, replace: (login?: Log
       const ticket = sequence
       const check = () => { if (sequence !== ticket) fail(coda, 'cancelled') }
       try {
-        const credentials = await signIn(coda, check)
+        const { webHint, ...credentials } = await signIn(coda, check)
         check()
         const login = session(credentials, true)
-        const { profile } = await account(login, true)
+        const { profile } = await account(login, true, webHint)
         check()
         if (login.kind === 'cookie' && login.visitor) credentials.visitor = login.visitor
         const verified = login.kind === 'oauth' ? login.snapshot : credentials

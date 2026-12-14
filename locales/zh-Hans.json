@@ -42,5 +42,10 @@
   "library-structure": "已收到登录标记，但无法识别私有歌单库结构。",
   "identity-mismatch": "当前频道与已保存的账号不符，请重新登录。",
   "page-lost": "登录网页已中断，请重新打开。",
-  "webview-unavailable": "无法打开隔离登录窗口，请检查系统 WebView。"
+  "webview-unavailable": "无法打开隔离登录窗口，请检查系统 WebView。",
+  "channel-list": "未识别到频道列表，请检查插件更新。",
+  "channel-unselected": "YouTube 没有确认当前选中的频道。",
+  "channel-disabled": "当前选中的频道已停用。",
+  "channel-context": "验证期间账号身份不一致，请重新登录。",
+  "timeout": "请求超时，请重试。"
 }

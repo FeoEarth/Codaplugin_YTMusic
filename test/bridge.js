@@ -23,15 +23,18 @@ function syncBridge(name, args) {
     case 'sources.register': registration = args[1].capabilities; return
     case 'settle': return done(...args)
     case 'hash': return args[0] === 'sha256' ? 'challenge' : 'mock'
-    case 'hex.encode': return args[0] === 'test-nonce' ? 'b'.repeat(64) : 'mock'
+    case 'hex.encode': return args[0] === 'test-nonce' ? 'b'.repeat(64) : args[0] === 'challenge' ? 'a'.repeat(64) : 'mock'
     case 'random': return 'test-nonce'
     case 'base64.encode': return args[0] === 'challenge' ? 'x'.repeat(43) : typeof args[0] === 'string' ? args[0] : 'test-nonce'
     case 'text.decode': return android ? encoded() : args[0]
-    case 'log': case 'ui.toast': return
+    case 'timer':
+      if (args[1] < 1000) Promise.resolve().then(() => turn('timer', [args[0]]))
+      return
+    case 'clearTimer': case 'log': case 'ui.toast': return
     default: throw new Error('Unhandled sync ' + name)
   }
 }
-let response
+let response, partialLogin = false, noHandle = false, selected = false, dropSearch = false, searchSent
 const encoded = () => typeof response === 'string' ? response : JSON.stringify(response)
 function asyncBridge(name, key, args) {
   let result
@@ -39,12 +42,30 @@ function asyncBridge(name, key, args) {
   else if (importing && name === 'files.read') {
     response = fixture.cookies.slice(1)
     result = android ? 'e30=' : encoded()
-  } else if (!importing && name === 'ui.webSession') result = fixture.web(setup.device.platform, args[0])
+  } else if (!importing && name === 'ui.webSession') {
+    result = fixture.web(setup.device.platform, args[0])
+    if (partialLogin) result.cookies = result.cookies.slice(-1)
+  }
   else if (name === 'net.fetch') {
     const init = args[0]
     const body = init.url.startsWith('https://oauth2.googleapis.com/') ?
       Object.fromEntries(args[1].split('&').map(p => p.split('=').map(decodeURIComponent))) : JSON.parse(args[1] || '{}')
-    response = fixture.network(init.url, init, body)
+    if (dropSearch && body.query === 'cancel-probe') {
+      dropSearch = false
+      searchSent()
+      return // the native request will never call this invocation back
+    }
+    if (noHandle && init.url.includes('/account/account_menu')) {
+      response = { actions: [{ openPopupAction: { popup: { multiPageMenuRenderer: { header: {
+        activeAccountHeaderRenderer: { accountName: { simpleText: 'Example' } }
+      } } } } }] }
+    } else if (noHandle && init.url.includes('/account/accounts_list')) {
+      response = { actions: [{ updateChannelSwitcherPageAction: { page: { channelSwitcherPageRenderer: { contents: [
+        { accountItemRenderer: { accountName: { simpleText: 'Example' }, isSelected: selected, serviceEndpoint: {
+          selectActiveIdentityEndpoint: { supportedTokens: [{ datasyncIdToken: { datasyncIdToken: '||demo-identity' } }] }
+        } } }
+      ] } } } }] }
+    } else response = fixture.network(init.url, init, body)
     result = { status: 200, headers: {}, body: android ? 'e30=' : encoded() }
   } else throw new Error('Unhandled async ' + name)
   Promise.resolve().then(() => turn('reply', [key, true, result]))
@@ -62,5 +83,41 @@ if (android) dispatch = globalThis.__coda_setup__('test', setup)
 // HOST PRELOAD
 pendingCall('activate', []).then(() => scenario((cap, name, args) =>
   pendingCall('invoke', [setup.pluginID, cap, name, android ? args : JSON.stringify(args)]), registration, setup.device.platform))
-  .then(result => { turn('deactivate', []); print(result) })
+  .then(async result => {
+    const invoke = (cap, name, args) =>
+      pendingCall('invoke', [setup.pluginID, cap, name, android ? args : JSON.stringify(args)])
+    if (!importing) {
+      partialLogin = true
+      let observed
+      try { await invoke('auth@1', 'webLogin', []) } catch (error) { observed = error }
+      if (observed?.code !== 'missing-cookie' || observed?.details?.code !== 635 ||
+          JSON.stringify(observed?.details).includes('test-sid')) throw Error('lost exportable diagnostic')
+      partialLogin = false
+      noHandle = true
+      observed = null
+      try { await invoke('auth@1', 'webLogin', []) } catch (error) { observed = error }
+      if (observed?.code !== 'invalid-profile' || observed?.details?.code !== 737 ||
+          JSON.stringify(observed?.details).includes('demo-identity')) throw Error('lost channel diagnostic')
+      selected = true
+      const verified = await invoke('auth@1', 'webLogin', [])
+      if (!/^ytm-[a-f0-9]{64}$/.test(verified.credentials.userid)) throw Error('selected identity unavailable')
+      const profile = await invoke('auth@1', 'getProfile', [verified.credentials])
+      if (profile.userId !== verified.credentials.userid) throw Error('profile mismatch')
+      noHandle = false
+    }
+    if (android) {
+      const sent = new Promise(resolve => { searchSent = resolve })
+      const search = () => invoke('search@1', 'searchSongs', ['cancel-probe', 4, 0])
+      dropSearch = true
+      const victim = id + 1
+      search()
+      await sent
+      turn('cancel', [victim])
+      callbacks.delete(victim)
+      const next = await search()
+      if (next?.items?.length !== 1) throw Error('search after cancellation')
+    }
+    turn('deactivate', [])
+    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details'))
+  })
   .catch(e => print('FAIL', e.code, e.message, e.stack))

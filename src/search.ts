@@ -16,7 +16,8 @@ export function search(api: Client): Capabilities {
     return async (keyword: string, limit: number, offset: number) => {
       type Item = Collection[K][number]
       if (!keyword.trim() || limit <= 0) return page<Item>([], 0, 0)
-      const initial = await api.read('search', { query: keyword.trim(), params: filters[kind] })
+      const deadline = Date.now() + 15_000
+      const initial = await api.read('search', { query: keyword.trim(), params: filters[kind] }, { deadline })
       const { items, more } = await collect<Item>(api, 'search', initial, data => {
         const block = shelf(data)
         if (!block && !first(data, 'messageRenderer', 'musicNoResultsRenderer', 'didYouMeanRenderer',
@@ -24,7 +25,7 @@ export function search(api: Client): Capabilities {
         const values = parseItems(block)[kind] as Item[]
         if (block && !values.length && first(block, 'musicResponsiveListItemRenderer')) api.fail('invalid-response')
         return { values, next: block ? token(block) : '' }
-      }, offset + limit, x => x.id)
+      }, offset + limit, x => x.id, undefined, deadline)
       return page(items, offset, limit, more)
     }
   }
@@ -34,7 +35,7 @@ export function search(api: Client): Capabilities {
       searchArtists: query('artists'), searchPlaylists: query('playlists'),
       async suggestions(keyword, limit) {
         if (!keyword.trim() || limit <= 0) return []
-        const d = await api.read('music/get_search_suggestions', { input: keyword.trim() })
+        const d = await api.read('music/get_search_suggestions', { input: keyword.trim() }, { deadline: Date.now() + 7500 })
         if (!Array.isArray(d.contents)) api.fail('invalid-response')
         const values = findAll(d.contents, 'searchSuggestionRenderer', 'historySuggestionRenderer')
           .map(r => str(r.navigationEndpoint?.searchEndpoint?.query) || label(r.suggestion)).filter(Boolean)

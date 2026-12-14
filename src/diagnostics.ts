@@ -29,9 +29,14 @@ const issue = {
   'identity-missing': 'invalid-profile',
   'identity-conflict': 'invalid-profile',
   'identity-mismatch': 'invalid-profile',
+  'channel-list': 'invalid-response',
+  'channel-unselected': 'invalid-profile',
+  'channel-disabled': 'invalid-profile',
+  'channel-context': 'invalid-profile',
   'library-signal': 'invalid-response',
   'library-structure': 'invalid-response',
   'library-denied': 'refused',
+  'timeout': 'timeout',
   'network': 'network',
   'permission-denied': 'permission-denied',
   'rate-limited': 'rate-limited',
@@ -39,11 +44,25 @@ const issue = {
 } as const
 export type AuthIssue = keyof typeof issue
 
+// Android's diagnostic export retains SourceError.details.code as a
+// three-digit business code. All digits are fixed plugin enums.
+const stageNumber = { web: 600, cookies: 630, context: 660, menu: 690, channel: 720, library: 750, profile: 780 }
+const reasonNumber: Record<AuthIssue, number> = {
+  'login-incomplete': 1, 'login-failed': 2, 'page-lost': 3, 'webview-unavailable': 4,
+  'missing-cookie': 5, 'cookie-conflict': 6, 'account-index': 7, 'session-guest': 8,
+  'api-denied': 9, 'bad-json': 10, 'bad-response': 11, 'menu-missing': 12,
+  'identity-missing': 13, 'identity-conflict': 14, 'identity-mismatch': 15,
+  'channel-list': 16, 'channel-unselected': 17, 'channel-disabled': 18, 'channel-context': 19,
+  'library-signal': 20, 'library-structure': 21, 'library-denied': 22,
+  'network': 23, 'permission-denied': 24, 'rate-limited': 25, 'region-blocked': 26, 'timeout': 27
+}
+
 export function rejectAuth(coda: Coda, stage: AuthenticationStage, reason: AuthIssue,
   http?: number, api?: unknown, saved = false): never {
   const status = statusCode(http)
   const apiStatus = api === 'UNAUTHENTICATED' || api === 'PERMISSION_DENIED' ? api : statusCode(api)
-  const details = { stage, reason, ...(status && { status }), ...(apiStatus && { apiStatus }) }
+  const code = stageNumber[stage] + reasonNumber[reason]
+  const details = { code, stage, reason, ...(status && { status }), ...(apiStatus && { apiStatus }) }
   const location = [stage, status, apiStatus].filter(Boolean).join('/')
   const message = '[' + location + '] ' + coda.i18n.text(reason)
   coda.log.warn('YTM auth', stage, reason, status ?? '-', apiStatus ?? '-')
