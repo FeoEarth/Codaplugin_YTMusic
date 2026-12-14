@@ -1,16 +1,16 @@
 # YouTube Music for Coda
 
-独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。插件版本 **1.2.4**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
+独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。插件版本 **1.2.5**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
 
 **登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在回到 YouTube Music 后点「完成」。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
 
 **Android 升级后登录报 `744`**　点「前往权限管理」→ 展开「高级网络设置」→ 在「网络权限」中单独开启 `www.youtube.com` → 点页顶「保存更改」→ 重新网页登录。保留原有域名授权，无需全部允许或重新安装。若已开启仍报错，请[检查对应的 HTTPS 地址授权](LOGIN.md#android-登录报-744)。
 
-**先了解播放限制。** 本版适合搜索、发现音乐、获取歌词与管理歌单。仅播放平台明确允许、无需解密或额外请求头、无广告流程的直连音频。音质列表可以展示已识别但受限的档位，具体原因见[播放诊断](DIAGNOSTICS.md#播放与音质)。本版的游客联网样本需要官方播放器处理，未能在插件内实播。安装插件或拥有会员资格都不保证可取流。遇到 `no-stream` 时，可用官方播放器，或由 Coda 匹配其他已授权音源。
+**免费账号可以正常使用插件。** 搜索、发现和歌词不要求订阅，读取个人歌单和收藏需登录。`923` 表示该次响应包含广告且所有音轨都需要官方播放器处理签名。Coda SDK v1 无法承载这套官方播放器。建议使用 YouTube Music 官方播放器或在 Coda 中换用其他已授权音源。Premium 也不保证提供直连。参见[三种账号的播放核查](PLAYBACK.md)与[业务码](DIAGNOSTICS.md#播放与音质)。
 
 ## 安装与更新
 
-- [下载 youtube-music.codaplugin](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.4/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
+- [下载 youtube-music.codaplugin](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.5/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
 ```text
@@ -30,13 +30,13 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 | 账号 | 无需登录即可使用游客模式。支持直接网页登录、恢复和验证会话、读取资料及切换账号。会员仅采用明确的布尔标记，未知时不猜测。 |
 | 音乐库 | 登录后读取自己的及已收藏歌单、喜欢的歌曲、收藏的专辑、关注的歌手、历史记录。历史接口通常按日期分组，未补造精确时间。 |
 | 写操作 | 喜欢或取消喜欢歌曲、收藏或移除歌单与专辑、关注或取消关注歌手、新建公开或私密歌单、改名、删除、增删曲目。批量操作分批提交，出现部分成功需先刷新。 |
-| 播放与上报 | 从当前播放器应答选择可用音轨。优先采用平台给出的码率，仅凭同一音轨的文件大小和时长计算的平均值标记为 `≈`。AAC 可供双端使用，Opus 限 Android。仅在登录、实际选中过可播放音轨且宿主发出开始事件后，一次性访问平台给出的播放记录地址。 |
+| 播放与上报 | 只考虑明确允许纯音频、没有广告流程、签名处理、DRM 或额外请求头要求的独立直连。优先采用平台给出的码率，仅凭同一音轨的文件大小和时长计算的平均值标记为 `≈`。AAC 可供双端使用，Opus 限 Android。仅在登录、实际选中过可播放音轨且宿主发出开始事件后，一次性访问平台给出的播放记录地址。 |
 
 ### 登录与隐私
 
 正式版只申请 `net` 和 `ui.web`。宿主在隔离窗口中打开网页。插件校验 YouTube Cookie、活动账号和私有歌单库后，交由宿主保存凭据。切换账号或退出会清除旧会话缓存并废弃迟到响应。登录失败或取消不会弹出文件选择器。
 
-兼容 1.0.0 至 1.2.3 已保存的有效会话。1.2.4 沿用 1.2.3 的域名清单。Android 从更早版本升级时，已有的 `youtube.com` 授权不会覆盖 `www.youtube.com`。后者只用于查询当前频道列表。当前频道没有公开句柄时，插件会核对平台明确选中的身份。Android 登录失败时，查看导出记录中的[三位业务码](DIAGNOSTICS.md)即可定位失败阶段。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
+兼容 1.0.0 至 1.2.4 已保存的有效会话。1.2.5 沿用 1.2.3 的域名清单。Android 从更早版本升级时，已有的 `youtube.com` 授权不会覆盖 `www.youtube.com`。后者只用于查询当前频道列表。当前频道没有公开句柄时，插件会核对平台明确选中的身份。Android 登录失败时，查看导出记录中的[三位业务码](DIAGNOSTICS.md)即可定位失败阶段。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
 
 不申请通配域名、插件存储或独立密钥槽。网络请求拒绝重定向，关闭共享 Cookie 罐。诊断只使用固定阶段、错误类别、状态码以及白名单内的结构名称、数量与布尔值。参见[故障排查](LOGIN.md)和[宿主协议限制](HOST_LIMITS.md)。
 
@@ -80,9 +80,10 @@ JSC=/path/to/jsc QJS=/path/to/qjs npm run engines
 
 - `sdk/coda.d.ts` 固定原版 SDK。更新时核对接口、摘要及 [第三方声明](THIRD_PARTY.md)。
 - `src/auth.ts` 实现账号生命周期，`src/signin.ts` 处理登录交互，`src/session.ts` 筛选 Cookie，`src/account.ts` 解析账号资料，`src/identity.ts` 校验当前账号与私有歌单库，`src/diagnostics.ts` 限制登录日志字段，`src/oauth.ts` 负责令牌管理。
-- `src/client.ts` 管理传输。同一会话最多缓存 10 项。常规结果保留 45 秒，播放器 12 秒，首页 2 分钟，分类目录 5 分钟。并发调用只复用已完成的数据，各自计时。连续搜索最多等待同一请求 200 毫秒，搜索分页共用 15 秒请求预算。读请求遇到网络错误或 5xx 最多重试一次，429 遵守 Retry-After。权限拒绝时立即停止。写操作不自动重试。
+- `src/client.ts` 管理传输。同一会话最多缓存 10 项。常规结果保留 45 秒，播放器最多 12 秒并受有效期约束，首页 2 分钟，分类目录 5 分钟。并发调用只复用已完成的数据，各自计时。连续搜索最多等待同一请求 200 毫秒，搜索分页共用 15 秒请求预算。读请求遇到网络错误或 5xx 最多重试一次，429 遵守 Retry-After。权限拒绝时立即停止。写操作不自动重试。
 - `src/discovery.ts` 按需读取首页和歌单预览。`src/explore.ts` 根据服务端目录查找分类入口，保留原始 `browseId` 和 `params`，将不同格式的翻页游标映射到宿主的偏移量。启动时的默认推荐入口可直接复用首页。
 - `src/items.ts`、`src/pages.ts` 与 `src/tree.ts` 解析已知结构。完整读取遇到循环游标、超过 50 页或宿主超时会失败，避免把截断结果用于迁移。取消依赖宿主停止调用和插件会话失效检查。SDK 没有 AbortSignal。
+- `src/library-page.ts` 读取收藏专辑与关注歌手，处理选中标签页、空库提示、网格、列表及两种翻页游标。返回登录提示、错误或不明结构时拒绝将结果当作空库。
 - `src/audio.ts` 检查音轨、格式与直连条件。`src/playback.ts` 处理播放授权、音质限制、取流和开始上报。
 - `src/index.ts` 绑定直接网页登录入口，`src/plugin.ts` 同步注册能力。其余模块按搜索、目录、发现、账号库、播放、歌词及评论分工。
 - [测试与限制](VERIFICATION.md)记录本版证据和未覆盖范围。接口属于非公开的 InnerTube，可能随时改变。

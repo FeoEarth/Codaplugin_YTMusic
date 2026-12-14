@@ -170,7 +170,9 @@ test('lyrics preserve plain text, never fabricate timing or instrumental status'
 
 const audio = (bitrate, extra = {}) => ({ url: 'https://a.googlevideo.com/videoplayback?id=test',
   bitrate, mimeType: 'audio/mp4; codecs="mp4a.40.2"', ...extra })
-const player = (formats, extra = {}) => ({ playabilityStatus: { status: 'OK' },
+const player = (formats, extra = {}) => ({ playabilityStatus: {
+  status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: { audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED' } }
+},
   streamingData: { adaptiveFormats: formats }, ...extra })
 const source = app => app.caps['playback.audio@1'].getAudioSource(song, 'higher')
 
@@ -223,4 +225,45 @@ test('artist preview avoids unnecessary discography paging', async () => {
   assert.equal(result.items[0].id, 'MPREa')
   assert.equal(result.hasMore, true)
   assert.equal(app.calls.length, 1)
+})
+
+test('platform matching retains artist, album and duration from alternate song layouts, then fails over as no-stream', async () => {
+  const flex = text => ({ musicResponsiveListItemFlexColumnRenderer: { text } })
+  const fixed = text => ({ musicResponsiveListItemFixedColumnRenderer: { text: { simpleText: text } } })
+  const watchEndpoint = { videoId: song.id }
+  const album = { browseId: 'album-id', browseEndpointContextSupportedConfigs: {
+    browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_ALBUM' }
+  } }
+  const results = { contents: { musicShelfRenderer: { contents: [
+    { musicResponsiveListItemRenderer: {
+      overlay: { musicItemThumbnailOverlayRenderer: { content: {
+        musicPlayButtonRenderer: { playNavigationEndpoint: { watchEndpoint } }
+      } } },
+      flexColumns: [flex({ simpleText: 'Track' }), flex({ simpleText: 'Artist' }),
+        flex({ runs: [{ text: 'Release', navigationEndpoint: { browseEndpoint: album } }] })],
+      fixedColumns: [fixed('1,200 plays'), fixed('3:08')]
+    } },
+    { playlistPanelVideoRenderer: {
+      videoId: 'abcdefghij2', title: 'Track 2', lengthSeconds: '221',
+      longBylineText: { runs: [{ text: 'Song' }, { text: ' • ' }, { text: 'Artist 2' }] }
+    } },
+    { playlistPanelVideoRenderer: {
+      videoId: 'abcdefghij3', title: 'Track 3', lengthSeconds: 'invalid', shortBylineText: { simpleText: '12,345 views' }
+    } }
+  ] } } }
+  const app = host(c => reply(c.path === 'search' ? results : player([audio(128000, { signatureCipher: 'private' })], { adSlots: [{}] })))
+  const capability = app.caps['playback.audio@1']
+  assert.ok(!capability.foreignSongs)
+  const { items } = await search(app)
+  assert.equal(items[0].id, song.id)
+  assert.equal(items[0].artists, 'Artist')
+  assert.equal(items[0].album.name, 'Release')
+  assert.equal(items[0].durationMs, 188000)
+  assert.equal(items[1].artists, 'Artist 2')
+  assert.equal(items[1].durationMs, 221000)
+  assert.equal(items[2].artists, '')
+  assert.equal(items[2].durationMs, undefined)
+  await assert.rejects(capability.getAudioSource(items[0], 'higher'), e => e.code === 'no-stream' && e.details.code === 923)
+  assert.equal(app.calls[1].json.videoId, song.id)
+  assert.equal(app.calls.length, 2)
 })

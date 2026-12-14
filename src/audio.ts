@@ -9,7 +9,7 @@ export const enum Issue {
   Live = 918, Ads = 920, License = 921, Cipher = 922,
   AdsAndCipher = 923, ServerAbr = 924, Manifest = 925, MissingUrl = 926,
   Codec = 927, UnsafeUrl = 928, Expiry = 929, AlternateTrack = 930,
-  Headers = 931, GuestPermission = 932, MusicPermission = 933
+  Headers = 931, GuestPermission = 932, MusicPermission = 933, AudioUnconfirmed = 934
 }
 
 export const tiers: Quality[] = ['standard', 'higher', 'exhigh']
@@ -28,7 +28,7 @@ function count(value: unknown) {
 }
 
 function licensed(f: Raw) {
-  return !!(count(f.licenseInfos) || count(f.drmFamilies) || f.drmTrackType || f.fairPlayKeyUri || f.drmInfo)
+  return !!(count(f.licenseInfos) || count(f.drmFamilies) || f.drmParams || f.drmTrackType || f.fairPlayKeyUri || f.drmInfo)
 }
 
 function cipher(f: Raw) {
@@ -61,7 +61,7 @@ function metric(value: unknown) {
   if (typeof value === 'number' || typeof value === 'string' && /^\d{1,16}$/.test(value)) return positive(value)
 }
 
-function analyze(f: Raw, android: boolean, gate: Issue | 0): Track | Issue {
+function analyze(f: Raw, android: boolean, gate: Issue | 0, allowed: boolean): Track | Issue {
   if (f.audioTrack?.audioIsDefault === false || f.audioTrack?.audioIsDefault === 'false') return Issue.AlternateTrack
   const format = codec(str(f.mimeType))
   if (!format) return Issue.Codec
@@ -72,7 +72,8 @@ function analyze(f: Raw, android: boolean, gate: Issue | 0): Track | Issue {
   const title = format + (reported ? ' ' : ' ≈') + Math.round(bitrate / 1000) + ' kbps'
   const tier = quality(f, bitrate)
   const track = { title, bitrate, quality: tier, drc: f.isDrc === true, estimated: !reported }
-  const blocked = gate || address(f) || (format === 'Opus' && !android ? Issue.Codec : 0)
+  const blocked = gate || address(f) || (format === 'Opus' && !android ? Issue.Codec : 0) ||
+    (!allowed ? Issue.AudioUnconfirmed : 0)
   if (blocked) return { ...track, blocked }
   return { ...track, source: { url: f.url, bitrate, title, quality: tier, format: format === 'AAC' ? 'm4a' : 'opus',
     size, durationMs } }
@@ -85,7 +86,11 @@ export function audio(data: Raw, android: boolean) {
   const adaptive = rows(media?.adaptiveFormats), regular = rows(media?.formats)
   const formats = [...adaptive, ...regular]
   const audio = formats.filter(f => /^audio\//i.test(str(f.mimeType)))
+  const grant = data.playabilityStatus?.audioOnlyPlayability?.audioOnlyPlayabilityRenderer
   const shape = {
+    audioOnlyPlayabilityRenderer: !!grant, audioOnlyAllowed: grant?.audioOnlyAvailability === 'FEATURE_AVAILABILITY_ALLOWED',
+    drmParams: !!media?.drmParams, requiredHeaders: count(media?.requiredHeaders),
+    tracksWithHeaders: audio.filter(f => count(f.headers) || count(f.requiredHeaders)).length,
     streamingData: !!media, adaptiveFormats: adaptive.length, formats: regular.length, audio: audio.length,
     direct: audio.filter(f => !!str(f.url) && !cipher(f)).length, cipher: audio.filter(cipher).length,
     drm: audio.filter(licensed).length, licenseInfos: count(media?.licenseInfos),
@@ -99,8 +104,8 @@ export function audio(data: Raw, android: boolean) {
   else if (shape.adSlots || shape.playerAds || shape.adPlacements) {
     gate = audio.length && shape.cipher === audio.length ? Issue.AdsAndCipher : Issue.Ads
   } else if (!media || typeof media !== 'object' || Array.isArray(media)) gate = Issue.StreamingData
-  else if (count(media.requiredHeaders)) gate = Issue.Headers
-  else if (media.expiresInSeconds != null && !(Number(media.expiresInSeconds) > 60)) gate = Issue.Expiry
+  else if (shape.requiredHeaders || count(media.headers)) gate = Issue.Headers
+  else if (media.expiresInSeconds != null && (metric(media.expiresInSeconds) ?? 0) <= 60) gate = Issue.Expiry
   else if (!audio.length) {
     if (shape.serverAbrStreamingUrl) gate = Issue.ServerAbr
     else if (shape.dashManifestUrl || shape.hlsManifestUrl) gate = Issue.Manifest
@@ -110,7 +115,7 @@ export function audio(data: Raw, android: boolean) {
   const tracks: Track[] = []
   const failures = new Set<Issue>()
   for (const f of audio) {
-    const result = analyze(f, android, gate)
+    const result = analyze(f, android, gate, shape.audioOnlyAllowed)
     if (typeof result === 'number') failures.add(result)
     else {
       if (result.blocked) failures.add(result.blocked)
@@ -123,7 +128,7 @@ export function audio(data: Raw, android: boolean) {
   const best = tiers.map(q => tracks.find(t => t.quality === q)).filter((t): t is Track => !!t)
   const playable = best.flatMap(t => t.source ? [t.source] : [])
   const reason = gate || [Issue.License, Issue.Cipher, Issue.Headers, Issue.UnsafeUrl, Issue.Expiry,
-    Issue.Codec, Issue.MissingUrl, Issue.Bitrate, Issue.AlternateTrack].find(n => failures.has(n)) || Issue.Formats
+    Issue.AudioUnconfirmed, Issue.Codec, Issue.MissingUrl, Issue.Bitrate, Issue.AlternateTrack].find(n => failures.has(n)) || Issue.Formats
   return { best, playable, reason, shape: { ...shape, tiers: best.length, playable: playable.length,
     restricted: best.length - playable.length, estimated: best.filter(t => t.estimated).length } }
 }

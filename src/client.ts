@@ -35,6 +35,15 @@ function failure(status: number) {
   }
 }
 
+// Cache only while the host still has a minute to start playback.
+function playerTTL(data: Raw) {
+  const seconds = data.streamingData?.expiresInSeconds
+  if (seconds == null) return 12_000
+  if (typeof seconds !== 'number' && typeof seconds !== 'string') return 0
+  const lifetime = Number(seconds)
+  return Number.isFinite(lifetime) ? Math.min(12_000, Math.max(0, lifetime * 1000 - 60_000)) : 0
+}
+
 // Native requests and timers belong to one invocation. Android can remove both
 // on cancel without settling the JS promise. Share data, never that promise.
 type Entry = { until: number, data?: Raw, completed: number }
@@ -104,7 +113,7 @@ export class Client {
       if (this.entries.get(key) === entry) {
         entry.data = result.data
         entry.completed = Date.now()
-        entry.until = entry.completed + (path === 'player' ? 12_000 : directory ? 300_000 : home ? 120_000 : 45_000)
+        entry.until = entry.completed + (path === 'player' ? playerTTL(result.data) : directory ? 300_000 : home ? 120_000 : 45_000)
         if (!options.timed) this.updateVisitor(result.data)
       }
       return result.data
@@ -117,6 +126,15 @@ export class Client {
   private updateVisitor(data: Raw) {
     const visitor = visitorId(data.responseContext?.visitorData)
     if (visitor) this.visitor = visitor
+  }
+
+  player(videoId: string) {
+    // Ask for Music audio explicitly. The day number is ytmusicapi's
+    // approximate player-version hint, never a media signature or entitlement.
+    const signatureTimestamp = Math.floor(Date.now() / 86400000) - 1
+    return this.read('player', {
+      videoId, isAudioOnly: true, playbackContext: { contentPlaybackContext: { signatureTimestamp } }
+    }, { deadline: Date.now() + 12_000 })
   }
 
   browse(browseId: string, params?: string, fresh = false) {

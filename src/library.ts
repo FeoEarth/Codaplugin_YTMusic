@@ -2,6 +2,7 @@ import type { Capabilities, Playlist, Song } from '../sdk/coda'
 import type { Client } from './client'
 import { albumPlaylist, playlistTracks } from './catalog'
 import { type Collection, listId, parseItems, videoId } from './items'
+import { savedCollection } from './library-page'
 import { collect, shelf, token } from './pages'
 import { errorCode, first, str } from './tree'
 
@@ -31,8 +32,8 @@ export function library(api: Client): NonNullable<Capabilities['library@1']> {
     async getLikedSongs() {
       return (await playlistTracks(api, { id: 'LM', title: api.text('liked') })).songs
     },
-    getUserAlbums: () => libraryItems(api, 'FEmusic_liked_albums', 'albums'),
-    getFollowedArtists: () => libraryItems(api, 'FEmusic_library_corpus_artists', 'artists'),
+    getUserAlbums: () => savedCollection(api, 'albums'),
+    getFollowedArtists: () => savedCollection(api, 'artists'),
     async getRecentSongs(limit) {
       const songs = await libraryItems(api, 'FEmusic_history', 'songs', limit)
       return songs.map(song => ({ song })) // The service groups by day without per-play timestamps.

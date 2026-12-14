@@ -62,6 +62,20 @@ function asyncBridge(name, key, args) {
       response = { playabilityStatus: { status: 'OK' }, adSlots: [{}], streamingData: { adaptiveFormats: [
         { mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128000, signatureCipher: 'sensitive-signature' }
       ] } }
+    } else if (noHandle && body.browseId === 'FEmusic_liked_albums') {
+      response = { responseContext: { mainAppWebResponseContext: { loggedOut: false } },
+        contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { selected: true, content: {
+          sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [
+            { messageRenderer: { text: { simpleText: 'No albums' } } }
+          ] } }] }
+        } } }] } } }
+    } else if (noHandle && body.browseId === 'FEmusic_library_corpus_artists') {
+      response = { contents: { musicShelfRenderer: { contents: [{ musicResponsiveListItemRenderer: {
+        flexColumns: [{ musicResponsiveListItemFlexColumnRenderer: { text: { simpleText: 'Example' } } }],
+        navigationEndpoint: { browseEndpoint: { browseId: 'UCexample', browseEndpointContextSupportedConfigs: {
+          browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_USER_CHANNEL' }
+        } } }
+      } }] } } }
     } else if (noHandle && init.url.includes('/account/account_menu')) {
       response = { actions: [{ openPopupAction: { popup: { multiPageMenuRenderer: { header: {
         activeAccountHeaderRenderer: { accountName: { simpleText: 'Example' } }
@@ -139,6 +153,8 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
       if (await invoke('auth@1', 'validate', [verified.credentials]) !== 'valid') throw Error('session not restored')
       const playlists = await invoke('library@1', 'getUserPlaylists', [])
       if (!playlists.some(list => list.id === 'PLone')) throw Error('private library unavailable')
+      if ((await invoke('library@1', 'getUserAlbums', [])).length !== 0) throw Error('empty album library')
+      if ((await invoke('library@1', 'getFollowedArtists', []))[0]?.id !== 'UCexample') throw Error('subscription')
       await invoke('auth@1', 'logout', [])
       noHandle = false
     }

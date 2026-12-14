@@ -102,8 +102,11 @@
     if (path === 'music/get_queue') return { queueDatas: [track()] }
     if (path === 'music/get_search_suggestions') return { contents: [{ searchSuggestionRenderer: { suggestion: txt('Test') } }] }
     if (path === 'next') return body.continuation ? commentPage : feed
+    if (path === 'player') assert(body.isAudioOnly === true && body.context.client.clientName === 'WEB_REMIX', 'audio request')
     if (path === 'player') return {
-      playabilityStatus: { status: 'OK' },
+      playabilityStatus: { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: {
+        audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
+      } } },
       streamingData: { adaptiveFormats: [{ url: 'https://test.googlevideo.com/videoplayback?local=only',
         mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128000 }] },
       playbackTracking: { videostatsPlaybackUrl: { baseUrl: 'https://s.youtube.com/api/stats/playback?test=1' } }

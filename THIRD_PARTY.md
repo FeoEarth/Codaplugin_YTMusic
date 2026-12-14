@@ -4,10 +4,11 @@ This independent plugin is distributed under AGPL-3.0-or-later. The SDK declarat
 
 The plugin was written in TypeScript after studying the following projects. No host, third-party player, media samples or third-party runtime library is bundled.
 
-- [YouTube.js](https://github.com/LuanRT/YouTube.js/tree/0868d70cb47d48029cdffa6bc3e2b314c8601676), MIT. Music tabs and navigation, client context, comments, WEB account switcher, player response formats and authentication strategies.
-- [ytmusicapi](https://github.com/sigma67/ytmusicapi/tree/28e00ddc0fffb69d65656d18af35845d656b3096), MIT. Request parameters, pagination, playlist edits, lyric fields, account menu, authorization headers and Music player response fields.
+- [YouTube.js](https://github.com/LuanRT/YouTube.js/tree/0868d70cb47d48029cdffa6bc3e2b314c8601676), MIT. Music tabs and navigation, comments, WEB account switcher, Music audio-only request context, player response formats and authentication strategies.
+- [ytmusicapi](https://github.com/sigma67/ytmusicapi/tree/28e00ddc0fffb69d65656d18af35845d656b3096), MIT. Request parameters, pagination, playlist edits, lyric fields, account menu, authorization headers, library tabs, subscriptions and Music player response fields.
 - [Metrolist](https://github.com/MetrolistGroup/Metrolist/tree/aba5397d16c38490d9b292a365abc58398d7ac26), GPL-3.0. Account selection and parsing, session management, separate Music and WEB account requests, cookie selection and playback failure handling.
-- [InnerTubeX](https://github.com/MetrolistGroup/innertubex/tree/96a4731632ef132eee52c8bdfd028c2dd62e194a), GPL-3.0. Read-only reference for Metrolist’s request context, account menu and selected channel response formats, request origins and client headers.
+- [Metrolist playback and library reference](https://github.com/MetrolistGroup/Metrolist/tree/cd348ce89b1ad333aeaa3f9e383764163f6f2000/shared/src/commonMain/kotlin/com/metrolist/shared), GPL-3.0. Stream resolution, session isolation, delivery protocols, source failure categories and library pagination.
+- [InnerTubeX](https://github.com/MetrolistGroup/innertubex/tree/96a4731632ef132eee52c8bdfd028c2dd62e194a), GPL-3.0. Read-only reference for Metrolist’s request context, account menu and selected channel response formats, request origins, client headers and media protection fields.
 - FeoEarth/Coda_Android, AGPL-3.0-or-later. Read-only compatibility reference. Its code and build materials are not distributed.
 
 YouTube, YouTube Music and Google are trademarks of Google LLC. The hand-drawn ring and play glyph identifies the service. This plugin is unaffiliated with Google or the Coda authors. Rights in service content remain with the respective owners.

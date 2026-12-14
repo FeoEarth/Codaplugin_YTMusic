@@ -36,8 +36,9 @@ check('Google rejects missing credentials', 'https://oauth2.googleapis.com/token
 const clientVersion = '1.' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.01.00'
 const context = { client: { clientName: 'WEB_REMIX', hl: 'en', clientVersion } }
 for (const origin of ['youtubei.googleapis.com', 'music.youtube.com']) {
-  for (const [path, body] of [['account/account_menu', {}], ['browse', { browseId: 'FEmusic_liked_playlists' }]]) {
-    check('anonymous ' + origin + ' ' + path, 'https://' + origin + '/youtubei/v1/' + path + '?prettyPrint=false',
+  const library = ['FEmusic_liked_playlists', 'FEmusic_liked_albums', 'FEmusic_library_corpus_artists']
+  for (const [path, body] of [['account/account_menu', {}], ...library.map(browseId => ['browse', { browseId }])]) {
+    check('anonymous ' + origin + ' ' + (body.browseId || path), 'https://' + origin + '/youtubei/v1/' + path + '?prettyPrint=false',
       { context, ...body }, (s, d) => s === 401 || s === 403 || (s === 200 &&
         !JSON.stringify(d).includes('activeAccountHeaderRenderer') &&
         (d.responseContext?.mainAppWebResponseContext?.loggedOut === true ||

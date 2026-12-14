@@ -23,7 +23,8 @@ const errors: Record<Issue, [string, string?]> = {
   [Issue.Expiry]: ['no-stream', 'player-expiry'], [Issue.AlternateTrack]: ['no-stream', 'player-track'],
   [Issue.Headers]: ['no-stream', 'player-headers'],
   [Issue.GuestPermission]: ['permission-denied', 'player-guest-permission'],
-  [Issue.MusicPermission]: ['permission-denied', 'player-music-permission']
+  [Issue.MusicPermission]: ['permission-denied', 'player-music-permission'],
+  [Issue.AudioUnconfirmed]: ['no-stream', 'player-unconfirmed']
 }
 
 function explanation(api: Client, code: Issue) {
@@ -36,20 +37,32 @@ function reject(api: Client, code: Issue, structure: Record<string, number | boo
   throw api.coda.sources.error(errors[code][0], explanation(api, code), { code, structure })
 }
 
+// Classify only an actual refusal. A Premium upsell, an account badge,
+// format bitrate or an ad slot cannot establish a membership requirement.
+function refusal(status: Raw) {
+  const message = status.errorScreen?.playerErrorMessageRenderer
+  const primary = str(status.reason) || label(message?.reason)
+  const secondary = label(message?.subreason)
+  const reason = primary + ' ' + secondary
+  if (status.status === 'AGE_CHECK_REQUIRED' || status.status === 'CONTENT_CHECK_REQUIRED' ||
+      /verify your age|confirm your age|confirm you['’]re not a bot|年龄|年齡|机器人|機器人/i.test(reason)) return Issue.Verification
+  if (status.status === 'LOGIN_REQUIRED') return Issue.Login
+  if (/country|region|territor|地区|地區|国家|國家/i.test(reason)) return Issue.Region
+  if (/not found|removed|已移除|已删除|已刪除/i.test(reason)) return Issue.Removed
+  const noMembership = /\bno (?:premium|subscription|membership) (?:is )?required|(?:不需要|无需|無需).{0,12}(?:会员|會員|premium)/i.test(reason)
+  const membership = /^(?:youtube (?:music )?)?premium[.!]?$/i.test(primary || secondary) ||
+    /\b(?:members?[- ]only|only (?:available )?(?:to|for) (?:\w+ ){0,4}(?:members|subscribers)|(?:premium|subscription|membership) (?:is )?required|requires? (?:a |an )?(?:youtube (?:music )?)?(?:premium|membership|subscription))\b/i.test(reason) ||
+    /(?:仅限|僅限|需要|仅供|僅供|只有|必须|必須).{0,18}(?:会员|會員|Premium|订阅者|訂閱者)|(?:会员|會員|Premium)(?:专享|專享|限定|专属|專屬)/i.test(reason)
+  if (membership && !noMembership) return Issue.Membership
+  if (/sign in|登录|登入/i.test(reason)) return Issue.Login
+  return Issue.Unplayable
+}
+
 function authorize(api: Client, data: Raw, id: string) {
   const status = data.playabilityStatus
   if (!str(status?.status)) return reject(api, Issue.Status)
   if (data.videoDetails?.videoId && data.videoDetails.videoId !== id) return reject(api, Issue.Video)
-  if (status.status !== 'OK') {
-    const message = status.errorScreen?.playerErrorMessageRenderer
-    const reason = [status.status, str(status.reason), label(message?.reason), label(message?.subreason)].join(' ')
-    if (/country|region|territor|地区|地區|国家|國家/i.test(reason)) return reject(api, Issue.Region)
-    if (/premium|member|subscription|会员|會員|訂閱|订阅/i.test(reason)) return reject(api, Issue.Membership)
-    if (/AGE_CHECK_REQUIRED|CONTENT_CHECK_REQUIRED|verify your age|年龄|年齡/i.test(reason)) return reject(api, Issue.Verification)
-    if (/LOGIN_REQUIRED|sign in|登录|登入/i.test(reason)) return reject(api, Issue.Login)
-    if (/not found|removed|已移除|已删除/i.test(reason)) return reject(api, Issue.Removed)
-    return reject(api, Issue.Unplayable)
-  }
+  if (status.status !== 'OK') return reject(api, refusal(status))
   const audioOnly = status.audioOnlyPlayability
   if (audioOnly != null && audioOnly.audioOnlyPlayabilityRenderer?.audioOnlyAvailability !== 'FEATURE_AVAILABILITY_ALLOWED') {
     return reject(api, Issue.AudioOnly, { audioOnlyPlayabilityRenderer: !!audioOnly.audioOnlyPlayabilityRenderer })
@@ -57,13 +70,10 @@ function authorize(api: Client, data: Raw, id: string) {
 }
 
 async function available(api: Client, id: string) {
-  if (!videoId(id)) api.fail('not-found')
+  if (!id || videoId(id) !== id) api.fail('not-found')
   let data: Raw
   try {
-    data = await api.read('player', {
-      videoId: id,
-      playbackContext: { contentPlaybackContext: { signatureTimestamp: Math.floor(Date.now() / 86400000) - 1 } }
-    }, { deadline: Date.now() + 12_000 })
+    data = await api.player(id)
   } catch (e) {
     switch (errorCode(e)) {
       case 'invalid-response': return reject(api, Issue.Response)
@@ -80,6 +90,7 @@ async function available(api: Client, id: string) {
       default: throw e
     }
   }
+  api.check()
   authorize(api, data, id)
   return { ...audio(data, String(api.coda.device.platform) === 'android'),
     tracking: str(data.playbackTracking?.videostatsPlaybackUrl?.baseUrl) }
@@ -92,6 +103,7 @@ export function playback(api: Client): Capabilities {
       namesOwnTiers: true,
       async qualityOptions(song): Promise<QualityOption[]> {
         const { best, reason, shape } = await available(api, song.id || '')
+        api.check()
         if (!best.length) return reject(api, reason, shape)
         // SDK v1 supports real but unavailable tiers through restriction.
         return best.map(({ quality, title, blocked }) => blocked
@@ -100,10 +112,15 @@ export function playback(api: Client): Capabilities {
       async getAudioSource(song, requested) {
         const id = song.id || ''
         reports.delete(id)
-        const { playable, reason, shape, tracking } = await available(api, id)
+        const { best, playable, reason, shape, tracking } = await available(api, id)
+        api.check()
         if (!playable.length) return reject(api, reason, shape)
         const index = tiers.indexOf(requested)
         const eligible = playable.filter(s => index < 0 || tiers.indexOf(s.quality) <= index)
+        // Never silently upgrade a restricted selection to a higher tier.
+        // A lower eligible tier is always labelled with its actual quality.
+        const blocked = best.find(t => t.quality === requested)?.blocked
+        if (!eligible.length && blocked) return reject(api, blocked, shape)
         const chosen = eligible[eligible.length - 1] || playable[0]
         if (api.user && tracking) {
           reports.set(id, { url: tracking, until: Date.now() + 10 * 60 * 1000 })

@@ -192,3 +192,121 @@ test('only usable per-format metadata can estimate a missing rate, without chang
   }
   await denied(appFor(player([aac({ url: privateUrl.padEnd(16385, 'x') })])), 928)
 })
+
+test('guest, free, Premium and unknown plans use one Music request and the same per-track authorization', async () => {
+  for (const plan of ['guest', 'free', 'premium', 'unknown']) {
+    const account = plan !== 'guest'
+    const premium = plan === 'unknown' ? undefined : plan === 'premium'
+    const responseContext = { mainAppWebResponseContext: { loggedOut: !account, isPremium: premium } }
+    for (const [tracks, extra, code] of [
+      [[signed], { adSlots: [{}, {}], playerAds: [{}] }, 923],
+      [[aac()], { adPlacements: [{}] }, 920],
+      [[signed], {}, 922],
+      [[aac()], {}, 0]
+    ]) {
+      const app = host(c => c.path === 'account/account_menu'
+        ? reply({ responseContext, activeAccountHeaderRenderer: { channelHandle: '@private', accountName: 'private-name' } })
+        : reply(player(tracks, { responseContext, ...extra })), { platform: 'android', lang: 'zh-Hans' })
+      if (account) {
+        const credentials = { userid: '@private', api: 'private-api', sid: 'private-sid', authUser: '2' }
+        await app.caps['auth@1'].restoreSession(credentials)
+        assert.equal((await app.caps['auth@1'].getMembership(credentials)).isMember, premium)
+      }
+      const tiers = await options(app)
+      assert.equal(tiers.length, 1)
+      if (code) {
+        assert.ok(tiers[0].restriction.startsWith('[' + code + '] '))
+        if (code === 923) assert.match(tiers[0].restriction, /广告.*签名.*换源/)
+        assert.doesNotMatch(tiers[0].restriction, /Premium|会员/)
+        assert.ok(!tiers[0].url && !tiers[0].actual)
+        for (let i = 0; i < 3; i++) await denied(app, code)
+      } else {
+        assert.equal(tiers[0].restriction, undefined)
+        assert.equal((await source(app)).url, privateUrl)
+      }
+      assert.equal(app.calls.length, account ? 2 : 1)
+      const call = app.calls.at(-1)
+      assert.equal(call.path, 'player')
+      assert.equal(new URL(call.url).hostname, account ? 'music.youtube.com' : 'youtubei.googleapis.com')
+      assert.equal(!!call.headers.Cookie, account)
+      assert.equal(!!call.headers.Authorization, account)
+      assert.equal(call.headers['X-Goog-AuthUser'], account ? '2' : undefined)
+      assert.equal(call.json.context.client.clientName, 'WEB_REMIX')
+      assert.equal(call.headers['X-YouTube-Client-Name'], '67')
+      assert.equal(call.json.isAudioOnly, true)
+      assert.equal(call.json.videoId, song.id)
+      assert.ok(Number.isInteger(call.json.playbackContext?.contentPlaybackContext?.signatureTimestamp))
+      assert.deepEqual(Object.keys(call.json).sort(), ['context', 'isAudioOnly', 'playbackContext', 'videoId'])
+      assert.equal(call.cookies, false)
+      assert.equal(call.redirect, 'error')
+      safe(app, tiers)
+    }
+  }
+})
+
+test('an upsell in an error never overrides a login, verification, removal or generic refusal', async () => {
+  for (const [status, reason, code, kind] of [
+    ['LOGIN_REQUIRED', 'Sign in to try Premium', 910, 'auth-required'],
+    ['AGE_CHECK_REQUIRED', 'Premium', 913, 'verification-required'],
+    ['UNPLAYABLE', 'Removed. Try Premium.', 914, 'not-found'],
+    ['UNPLAYABLE', 'Try YouTube Music Premium', 915, 'no-stream'],
+    ['UNPLAYABLE', 'Your subscription changed', 915, 'no-stream'],
+    ['UNPLAYABLE', 'No subscription required', 915, 'no-stream'],
+    ['UNPLAYABLE', '此功能不需要会员', 915, 'no-stream'],
+    ['UNPLAYABLE', 'YouTube Music Premium is required', 911, 'membership-required'],
+    ['UNPLAYABLE', 'Members-only content', 911, 'membership-required'],
+    ['UNPLAYABLE', '此内容仅限会员播放', 911, 'membership-required'],
+    ['UNPLAYABLE', '請試用 Premium', 915, 'no-stream']
+  ]) {
+    const app = appFor(player([aac()], { playabilityStatus: { status, reason } }))
+    await denied(app, code, kind)
+    await denied(app, code, kind, options)
+    assert.equal(app.calls.length, 1)
+  }
+})
+
+test('DRM parameters and absent audio-only permission block direct URLs even for apparent high quality', async () => {
+  const high = aac({ audioQuality: 'AUDIO_QUALITY_HIGH', bitrate: 256000 })
+  for (const [data, code] of [
+    [player([high], { playabilityStatus: { status: 'OK' } }), 934],
+    [player([high], { streamingData: { adaptiveFormats: [high], drmParams: 'private-license' } }), 921],
+    [player([{ ...high, drmParams: 'private-license' }]), 921],
+    [player([high], { streamingData: { formats: [high], headers: { foo: 'private-header' } } }), 931],
+    [player([signed], { playabilityStatus: { status: 'OK' }, adSlots: [{}] }), 923]
+  ]) {
+    const app = appFor(data)
+    const [option] = await options(app)
+    assert.ok(option.restriction.startsWith('[' + code + '] '))
+    await denied(app, code)
+    safe(app, option)
+  }
+  const app = appFor(player([high, { ...signed, bitrate: 64000 }]))
+  await denied(app, 922, 'no-stream', a => source(a, 'standard'))
+  assert.equal((await source(app, 'exhigh')).quality, 'exhigh')
+  assert.equal(app.calls.length, 1)
+})
+
+test('a short-lived player descriptor loses its cache entry before the safety margin', async () => {
+  const app = appFor(player([], { streamingData: { adaptiveFormats: [aac()], expiresInSeconds: '61' } }))
+  assert.equal((await options(app))[0].restriction, undefined)
+  await new Promise(resolve => setTimeout(resolve, 1050))
+  assert.equal((await source(app)).format, 'm4a')
+  assert.equal(app.calls.length, 2)
+})
+
+test('a cached response cannot deliver playback or quality data after the account changes', async () => {
+  const app = appFor(player([aac()]))
+  const auth = app.caps['auth@1']
+  await auth.restoreSession({ userid: '@private', api: 'private-api', sid: 'private-sid' })
+  await options(app)
+  const track = source(app)
+  const tiers = options(app)
+  await auth.logout()
+  await assert.rejects(track, e => e.code === 'cancelled')
+  await assert.rejects(tiers, e => e.code === 'cancelled')
+  assert.equal(app.calls.length, 1)
+  await options(app)
+  assert.equal(app.calls.length, 2)
+  assert.ok(!app.calls[1].headers.Cookie && !app.calls[1].headers.Authorization)
+  safe(app)
+})

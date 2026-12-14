@@ -8,7 +8,7 @@ async function network(call) {
       call.cookies || call.method !== 'POST' || call.headers.Cookie || call.headers.Authorization) {
     throw new Error('Disallowed integration request')
   }
-  const args = ['-sS', '--max-time', '7', '-w', '\n%{http_code}', '-H', 'Content-Type: application/json']
+  const args = ['-q', '-sS', '--proto', '=https', '--max-time', '7', '-w', '\n%{http_code}', '-H', 'Content-Type: application/json']
   for (const [k, v] of Object.entries(call.headers)) args.push('-H', k + ': ' + v)
   const output = await new Promise((resolve, reject) => {
     const proc = execFile('curl', [...args, '--data-binary', '@-', call.url], { maxBuffer: 12e6 },
@@ -20,15 +20,26 @@ async function network(call) {
   let data
   try { data = JSON.parse(output.slice(0, at)) } catch { data = null }
   if (call.path === 'player') {
+    if (call.json.context?.client?.clientName !== 'WEB_REMIX' || call.json.isAudioOnly !== true) {
+      throw Error('Unexpected playback context')
+    }
     const media = data?.streamingData
     const formats = [...(media?.adaptiveFormats || []), ...(media?.formats || [])].filter(f => f?.mimeType?.startsWith('audio/'))
-    console.log('  player', status, 'OK', data?.playabilityStatus?.status === 'OK', 'audio', formats.length,
+    const audioOnly = data?.playabilityStatus?.audioOnlyPlayability?.audioOnlyPlayabilityRenderer
+    console.log('  player', status, 'OK', data?.playabilityStatus?.status === 'OK',
+      'audio-only allowed', audioOnly?.audioOnlyAvailability === 'FEATURE_AVAILABILITY_ALLOWED', 'audio', formats.length,
       'direct', formats.filter(x => x.url && !x.signatureCipher && !x.cipher).length,
-      'cipher', formats.filter(x => x.signatureCipher || x.cipher).length, 'ad slots', data?.adSlots?.length || 0)
+      'cipher', formats.filter(x => x.signatureCipher || x.cipher).length, 'ad slots', data?.adSlots?.length || 0,
+      'player ads', data?.playerAds?.length || 0, 'ad placements', data?.adPlacements?.length || 0,
+      'license', !!(media?.licenseInfos?.length || media?.drmParams), 'SABR', !!media?.serverAbrStreamingUrl)
+    if (data?.adSlots?.length || data?.playerAds?.length || data?.adPlacements?.length || media?.drmParams ||
+        media?.licenseInfos?.length || audioOnly?.audioOnlyAvailability !== 'FEATURE_AVAILABILITY_ALLOWED' ||
+        !formats.some(f => f.url && !f.signatureCipher && !f.cipher)) restricted.add(call.json.videoId)
   }
   return reply(data, status)
 }
 
+const restricted = new Set()
 const app = host(network, { lang: process.env.YTM_LANG || 'en' })
 const p = app.caps
 let failures = 0
@@ -51,6 +62,12 @@ const playlist = { id: 'PLKgg8iPh1FxxLY5Hzqm8ZpQTrFyFY4-L4' }
 for (const kind of ['Songs', 'Playlists', 'Albums', 'Artists']) {
   await check('search' + kind, async () => (await search['search' + kind]('Mozart', 5, 0)).items.length)
 }
+await check('platform matching metadata', async () => {
+  const { items } = await search.searchSongs('Mozart', 10, 0)
+  const tagged = items.filter(s => s.title && s.artists?.length && s.durationMs > 0)
+  console.log('  matching candidates', items.length, 'with credits and duration', tagged.length)
+  return tagged.length
+})
 await check('song continuation', async () => (await search.searchSongs('Mozart', 4, 20)).items.length)
 await check('suggestions', async () => (await search.suggestions('Mozart', 8)).length)
 await check('getSongs', async () => (await p['songs@1'].getSongs([song, { id: 'C2nh6j1O3ho' }])).length)
@@ -97,12 +114,14 @@ for (const track of [{ id: 'C2nh6j1O3ho' }, song]) {
     const options = await audio.qualityOptions(track)
     if (options.some(x => !x.title || x.url || x.restriction && !/^\[9\d\d\] /.test(x.restriction))) return false
     permitted = options.filter(x => !x.restriction)
+    if (restricted.has(track.id) && permitted.length) return false
     console.log('  tiers', options.length, 'restricted', options.length - permitted.length)
     return options.length
   }, blocked)
-  await check('direct audio', async () => {
+  // Inspect only the descriptor. An actual playback test needs a native media engine.
+  await check('audio descriptor', async () => {
     const source = await audio.getAudioSource(track, 'higher')
-    if (!permitted?.some(x => x.quality === source.quality)) return false
+    if (restricted.has(track.id) || !permitted?.some(x => x.quality === source.quality)) return false
     return source.format
   }, blocked)
 }
