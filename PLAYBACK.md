@@ -1,4 +1,4 @@
-# YouTube Music 1.2.7 候选版播放与实测
+# YouTube Music 1.2.7 候选 B播放与实测
 
 ## 如何试听
 
@@ -21,23 +21,23 @@
 
 | 身份 | 真实观测 | 仍需验证 |
 | --- | --- | --- |
-| 游客，云端 | Android 和 Apple 选档分别发出 11 次和 7 次查询。各选出 3 个媒体地址。6 次读取都在 HTTPS 隧道建立前收到 `CONNECT 403` | 未向 CDN 完成 HTTP 请求，无音频字节、PCM 或设备声音 |
+| 游客，云端 | Android 和 Apple 选档分别发出 5 次和 8 次查询。各选出 3 个媒体地址。6 次读取都在 HTTPS 隧道建立前收到 `CONNECT 403` | 未向 CDN 完成 HTTP 请求，无音频字节、PCM 或设备声音 |
 | 游客，SG | 校验候选包后读取 12 条公开视频搜索结果。第一条视频带搜索会话请求，HTTP 200，`LOGIN_REQUIRED` 且明确提示需要人机验证。插件触发 `913` 提示后测试停止 | 无媒体地址。测试使用命令行桥接，未见真实 WebView 或扬声器输出 |
-| 免费账号 | 1.2.6 真机日志有 9 次取流失败，6 次 `922`、3 次 `923`。4 次关联网络传输为 HTTP 200，其余 5 次未见新传输 | 本版未实测。日志没有签名字段或媒体字节，不能确认哪次可受益于解析修复 |
+| 免费账号 | 1.2.6 真机日志有 9 次失败。1.2.7 候选 A 真机 6 次失败，`922` 和 `923` 各 3 次 | 候选 B 实际出声待验证 |
 | Premium | 没有使用真实会员账号 | 账号、媒体读取、解码与出声均待验。会员标记不能代替曲目授权 |
 
-用户的 1.2.6 记录都走到了播放状态检查之后的音频交付阶段，没有证据指向 `913`。游客对照中另有四首歌共 16 条独立音轨带 `s` 和 `lsig`，没有完成的媒体签名。`lsig` 不能代替媒体签名。另有已签名的公开视频，可以进入地址选择阶段。结果随曲目、账号、地区和时间变化。
+用户的 1.2.6 与候选 A 取流记录都走到了播放状态检查之后的音频交付阶段，没有证据指向 `913`。游客对照中另有四首歌共 16 条独立音轨带 `s` 和 `lsig`，没有完成的媒体签名。`lsig` 不能代替媒体签名。另有已签名的公开视频，可以进入地址选择阶段。结果随曲目、账号、地区和时间变化。
 
 **实播未通过验收。** 现阶段没有实际出声的证据，也没有确认可处理所有旧 `922`。测试没有把其他平台自动换源、外部播放、HTTP 200、获得 URL 或测试替身的返回值计入成功。详见[检查记录](VERIFICATION.md)。
 
 ## 处理规则
 
-| 条件 | 1.2.7 候选版的处理 |
+| 条件 | 1.2.7 候选 B的处理 |
 | --- | --- |
 | 播放状态 | 使用当前身份及 `WEB_REMIX` 的纯音频请求。同一视频的主入口或播放按钮返回 `playerParams` 时，按平台含义传给 `player.params`，仅保留在该会话内两分钟，最多 96 项。拒绝登录失效、身份降为游客、地区或年龄限制、视频不符等情况。只有明确的会员拒绝归为 `911` |
 | 直播 | 真实直播、即将开始、流式地址及分段格式单独处理。有固定时长的点播也可能带 `liveStreamabilityRenderer` 的轮询和结束画面字段，仅凭这些字段不再报 `918` |
 | 广告 | 区分显式停用的旧配置、无配置的空预测记录、已填广告布局和服务插播点。实际或未知广告流程仍交给官方播放器。没有因跳过按钮或倒计时存在而执行跳过 |
-| 签名 | 保留平台已签地址的查询字节和顺序，识别表单里的已签地址或明文签名。`s` 需要播放器处理时不代签，不改写 `n`。兼容 `signature_cipher` 别名、明文签名与基础地址分列、内外层签名重复且一致的封装。`922` 指待处理的 `s`，`923` 同时需要广告播放器。冲突或不完整的签名封装另记 `935`。这些情况均不能说明需要会员 |
+| 签名 | 保留平台已签地址的查询字节和顺序，识别表单里的已签地址或明文签名。对下述支持的常规 `s` 封装做本地还原，不改写 `n`。兼容 `signature_cipher` 别名、明文签名与基础地址分列、内外层签名重复且一致的封装。`922` 指未能还原的 `s`，`923` 同时需要广告播放器。冲突或不完整的签名封装另记 `935`。这些情况均不能说明需要会员 |
 | 纯音频 | 明确拒绝仍报 `917`。若缺少可选的许可结构，必须同时有 `OK`、相符的视频 ID、独立音轨、带完成签名和有效期的 HTTPS 媒体地址、相符的音频 MIME。证据不足时保留 `934`。完整性由服务器在媒体请求阶段校验 |
 | 交付 | 优先采用可用的默认音轨。支持 MP4 AAC，Android 另支持 WebM Opus。显式编码优先，缺失时仅按已知音频容器与 itag 配对。区分动态范围压缩与 DRM。不把混合视频、清单、SABR 入口或需要自定义请求头的地址交给播放器 |
 | 音质 | 先看平台档位，缺失时用码率分类。实报码率优先，同轨文件大小与时长可用于估算并标 `≈`。只有档位时不虚构码率。高档受限时优先返回可用低档并标实际音质。没有可用源则保留 `no-stream` 供宿主换源 |
@@ -45,9 +45,17 @@
 
 完整业务码见[诊断表](DIAGNOSTICS.md#播放与音质)。扩展网络权限、反复登录或购买 Premium 均不能保证解决 `923`。
 
+## 常规媒体签名
+
+候选 A 使用当前天数估计 `signatureTimestamp`。候选 B 将请求与解析规则固定到同一公开播放器版本 `6a2b8527`，时间戳 `20796`。该版本由 SG 读取的公开播放器元数据确认。时间戳选择签名布局，不是登录信息或播放权限。插件只做固定的本地字节重排，不执行脚本、不生成签名、不处理人机验证令牌。
+
+只有服务返回 `OK`、视频 ID 一致且没有广告流程、许可证、直播或额外请求头要求的音轨，才会进入封装还原。还需要 HTTPS 媒体地址的 `id`、`itag`、`mime` 和 `expire` 都在 `sparams` 中，格式与音轨一致。还原后检查 Base64URL 编码和 DER 整数结构。签名真伪最终由媒体服务器确认。未知布局、版本变化或缺少证据会保留限制。单独的 `lsig` 无法满足此条件。
+
+一次真实游客响应对照确认有一条公开视频从候选 A 的 `922` 变为候选 B 的 Opus 地址。此次检查停在媒体连接阶段，不能据此推断播放成功率。候选 B 仍将 `923` 的广告交互留在官方播放器。
+
 ## 播放器与宿主对照
 
-- [YouTube.js 的 Music 客户端](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/clients/Music.ts)和[播放器](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/Player.ts)区分播放上下文、格式和签名。[WatchEndpoint](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/parser/classes/endpoints/WatchEndpoint.ts) 展示了播放参数的映射。插件沿用 [ytmusicapi 的近似版本提示](https://github.com/sigma67/ytmusicapi/blob/28e00ddc0fffb69d65656d18af35845d656b3096/ytmusicapi/mixins/browsing.py)，它不提供签名结果。插件不下载或执行播放器代码。
+- [YouTube.js 的 Music 客户端](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/clients/Music.ts)和[播放器](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/Player.ts)区分播放上下文、格式和签名。[WatchEndpoint](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/parser/classes/endpoints/WatchEndpoint.ts) 展示了播放参数的映射。[ytmusicapi 的版本提示](https://github.com/sigma67/ytmusicapi/blob/28e00ddc0fffb69d65656d18af35845d656b3096/ytmusicapi/mixins/browsing.py) 允许传入实际时间戳。插件不下载或执行播放器代码。参考 [InnerTubeX](https://github.com/MetrolistGroup/innertubex/tree/96a4731632ef132eee52c8bdfd028c2dd62e194a) 和 [QuackJS](https://github.com/MetrolistGroup/quackjs/tree/055a1cef047c97db3687ce433b51453380fab1f4) 的分层方式，未引入解释器。
 - [Metrolist 解析器](https://github.com/MetrolistGroup/Metrolist/blob/585c28bf6beb9a6933e3f53ebd94a63e1ff69dd7/shared/src/commonMain/kotlin/com/metrolist/shared/youtube/playback/DefaultStreamResolver.kt)及[媒体资源模型](https://github.com/MetrolistGroup/Metrolist/blob/585c28bf6beb9a6933e3f53ebd94a63e1ff69dd7/shared/src/commonMain/kotlin/com/metrolist/shared/youtube/playback/PlaybackResource.kt)将音质、资源有效期、请求头、分段读取和 SABR 交给原生播放层处理。插件复用了分开判断交付条件和资源寿命的思路。Coda 在收到地址后自行读取、探测和解码，不回传 CDN 失败事件，无法由插件在播放中替换失效地址。
 - [原版 SDK](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/PluginSDK/coda.d.ts) 的 `AudioSource` 只提供单一媒体 URL 与有限元数据。[Apple 端](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/Sources/Coda/Core/Plugins/ScriptAudioSource.swift)和 [Android 端](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginAudio.kt)都没有 YouTube 广告事件、许可证交换、分段数据源回调或队列内可见网页播放器接口。
 - [IFrame Player API](https://developers.google.com/youtube/iframe_api_reference)需要[可见的播放器与控件](https://developers.google.com/youtube/terms/required-minimum-functionality)。[嵌入广告](https://support.google.com/youtube/answer/132596)也包括不可跳过的广告。[可跳过的广告](https://support.google.com/youtube/answer/1205675)由官方播放器展示操作入口。`ui.openExternal` 可以打开官方页面，不能把它的媒体会话交给 Coda。使用非官方接口可能违反服务条款或触发账号限制，请参阅[平台政策](https://developers.google.com/youtube/terms/developer-policies)和[会员权益说明](https://support.google.com/youtubemusic/answer/6313529)。

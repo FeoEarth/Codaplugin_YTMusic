@@ -1,6 +1,6 @@
 # YouTube Music for Coda
 
-独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选版**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
+独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选 B**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
 
 **登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在回到 YouTube Music 后点「完成」。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
 
@@ -16,7 +16,7 @@
 
 ## 安装与更新
 
-- [真机候选包 1.2.7](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/10c8443c03654fb60f1b7cb241003d297ed0d1c5/youtube-music.codaplugin) 可手动安装。请先核对[校验文件](SHA256SUMS)。本分支的订阅文件按将来的正式标签生成，正式发布前请勿订阅此分支。真机实播待确认。[验收记录](VERIFICATION.md)
+- [真机候选包 1.2.7 B](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/0a885b8ff11ae9319987c3469d70591f32cbf075/youtube-music.codaplugin) 可手动安装。请先核对[校验文件](SHA256SUMS)。本分支的订阅文件按将来的正式标签生成，正式发布前请勿订阅此分支。真机实播待确认。[验收记录](VERIFICATION.md)
 - [下载稳定版 1.2.6](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
@@ -37,7 +37,7 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 | 账号 | 无需登录即可使用游客模式。支持直接网页登录、恢复和验证会话、读取资料及切换账号。会员仅采用明确的布尔标记，未知时不猜测。 |
 | 音乐库 | 登录后读取自己的及已收藏歌单、喜欢的歌曲、收藏的专辑、关注的歌手、历史记录。历史接口通常按日期分组，未补造精确时间。 |
 | 写操作 | 喜欢或取消喜欢歌曲、收藏或移除歌单与专辑、关注或取消关注歌手、新建公开或私密歌单、改名、删除、增删曲目。批量操作分批提交，出现部分成功需先刷新。 |
-| 播放与上报 | 识别独立音频、已签名地址和可用音质。需要广告播放器、签名运算、DRM 或额外请求头时不交付该音源。优先采用平台给出的码率，仅凭同一音轨的文件大小和时长计算的平均值标记为 `≈`。AAC 可供双端使用，Opus 限 Android。仅在登录、实际选中过可播放音轨且宿主发出开始事件后，一次性访问平台给出的播放记录地址。 |
+| 播放与上报 | 识别独立音频、已签名地址和可用音质。需要广告播放器、未知签名格式、DRM 或额外请求头时不交付该音源。优先采用平台给出的码率，仅凭同一音轨的文件大小和时长计算的平均值标记为 `≈`。AAC 可供双端使用，Opus 限 Android。仅在登录、实际选中过可播放音轨且宿主发出开始事件后，一次性访问平台给出的播放记录地址。 |
 
 ### 登录与隐私
 
@@ -56,7 +56,7 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 | `oauth2.googleapis.com` | 仅用于刷新和撤销 1.1.0 保存的 macOS OAuth 授权 |
 | `s.youtube.com` | 平台返回的播放记录路径，禁用 Cookie 和授权头 |
 
-音频和图片由宿主加载。插件只返回限定 Google 媒体域名下的 HTTPS 地址。可读取 `signatureCipher`、`signature_cipher` 或 `cipher` 内已完成的签名。待计算的 `s` 仍需官方播放器。插件不执行远程脚本，不自动跳广告。开启官方网页时仅使用曲目 ID，不转交插件的会话、媒体地址或跟踪参数。
+音频和图片由宿主加载。插件只返回限定 Google 媒体域名下的 HTTPS 地址。可读取 `signatureCipher`、`signature_cipher` 或 `cipher` 内已完成的签名。对于与内置播放器版本匹配的 `s` 封装，插件只在播放状态、视频、音轨、广告、许可证和签名覆盖字段检查通过后尝试本地还原。遇到未知布局仍会拒绝交付。插件不执行远程脚本，不自动跳广告。开启官方网页时仅使用曲目 ID，不转交插件的会话、媒体地址或跟踪参数。
 
 ### 跨平台迁移与音源优选
 
@@ -93,7 +93,7 @@ JSC=/path/to/jsc QJS=/path/to/qjs npm run engines
 - `src/discovery.ts` 按需读取首页和歌单预览。`src/explore.ts` 根据服务端目录查找分类入口，保留原始 `browseId` 和 `params`，将不同格式的翻页游标映射到宿主的偏移量。启动时的默认推荐入口可直接复用首页。
 - `src/items.ts`、`src/pages.ts` 与 `src/tree.ts` 解析已知结构。完整读取遇到循环游标、超过 50 页或宿主超时会失败，避免把截断结果用于迁移。取消依赖宿主停止调用和插件会话失效检查。SDK 没有 AbortSignal。
 - `src/library-page.ts` 读取收藏专辑与关注歌手，处理选中标签页、空库提示、网格、列表及两种翻页游标。返回登录提示、错误或不明结构时拒绝将结果当作空库。
-- `src/player-context.ts` 判断直播与广告流程，`src/delivery.ts` 校验签名封装、地址和有效期，`src/audio.ts` 选择音轨与音质。`src/playback.ts` 处理授权和上报，`src/web-verify.ts` 处理 Android 网页验证，`src/official.ts` 管理用户主动打开的官方播放页。
+- `src/player-context.ts` 判断直播与广告流程，`src/delivery.ts` 校验签名封装、地址和有效期，`src/media-signature.ts` 处理已核实的公开播放器版本，`src/audio.ts` 选择音轨与音质。`src/playback.ts` 处理授权和上报，`src/web-verify.ts` 处理 Android 网页验证，`src/official.ts` 管理用户主动打开的官方播放页。
 - `src/index.ts` 绑定直接网页登录入口，`src/plugin.ts` 同步注册能力。其余模块按搜索、目录、发现、账号库、播放、歌词及评论分工。
 - [测试与限制](VERIFICATION.md)记录本版证据和未覆盖范围。接口属于非公开的 InnerTube，可能随时改变。
 
