@@ -10,7 +10,7 @@ import { statusCode } from './diagnostics'
 import { type Raw, errorCode } from './tree'
 
 type Ready = { source: AudioSource, cpn?: string }
-type Result = Ready | { issue: Issue, http: number, alternate?: boolean }
+type Result = Ready | { issue: Issue, http: number }
 
 function prepare(choice: Choice, nonce: string, version: string): Ready {
   const { context, source } = choice
@@ -20,9 +20,9 @@ function prepare(choice: Choice, nonce: string, version: string): Ready {
   return mediaURL(url) ? { source: { ...source, url }, cpn } : { source }
 }
 
-// Byte zero must be the beginning of the selected container. This rejects
-// HTML, truncated ranges and unexpected objects. It does not prove decoding.
-async function checkPrefix(response: CodaResponse, source: AudioSource, limit: number, android: boolean) {
+// For indexed AAC, check a disjoint seek range. Leave byte zero to the
+// Android reader. All other probes need the actual container header.
+async function checkRange(response: CodaResponse, source: AudioSource, start: number, limit: number, android: boolean) {
   if (![200, 206].includes(response.status)) return
   const encoding = response.headers.get('Content-Encoding')
   const mime = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
@@ -34,21 +34,18 @@ async function checkPrefix(response: CodaResponse, source: AudioSource, limit: n
   if (bytes.length < 12 || length != null && (!/^\d+$/.test(length) || Number(length) !== bytes.length)) return
   let size = source.size
   if (response.status === 206) {
-    const range = /^bytes 0-(\d+)\/(\d+|\*)$/i.exec(response.headers.get('Content-Range') || '')
-    if (!range || bytes.length > limit || Number(range[1]) + 1 !== bytes.length) return
-    // A partial response's Content-Length only describes the piece.
-    // Take the whole file size from the verified range, never the chunk.
-    // OfficialAudioProbe builds its seekable MediaDataSource from the
-    // HTTP total. The plugin's declared size cannot fill that gap.
-    if (android && range[2] === '*') return
-    if (range[2] !== '*') {
-      const total = Number(range[2])
-      if (!Number.isSafeInteger(total) || total < bytes.length || size && total !== size) return
+    const range = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(response.headers.get('Content-Range') || '')
+    if (!range || Number(range[1]) !== start || Number(range[2]) + 1 !== start + bytes.length) return
+    if (android && range[3] === '*') return
+    if (range[3] !== '*') {
+      const total = Number(range[3])
+      if (!Number.isSafeInteger(total) || total < start + bytes.length || size && total !== size) return
       size = total
     }
-    if (bytes.length !== Math.min(limit, size ?? limit)) return
+    if (bytes.length !== Math.min(limit, size == null ? limit : size - start)) return
+    if (start) return { bytes, size, inspect: mime === 'video/mp4' || mime === 'application/mp4' }
   } else {
-    if (bytes.length > limit || size && size !== bytes.length || response.headers.get('Content-Range')) return
+    if (start || bytes.length > limit || size && size !== bytes.length || response.headers.get('Content-Range')) return
     size = bytes.length
   }
   const recognized = source.format === 'm4a' || source.format === 'mp4'
@@ -68,18 +65,21 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
   const android = String(api.coda.device.platform) === 'android'
   let source = item.source
   const visited = new Set([source.url])
+  let start = path.native && source.size ? Math.min(262144, Math.floor(source.size / 8192) * 4096) : 0
+  path.seekRange = start > 0
   const read = async (expanded: boolean) => {
+    const length = expanded ? 131072 : 4096
     if (expanded) path.expanded = true
     for (;;) {
       api.check()
       path.reads = Number(path.reads || 0) + 1
       route(api, 'range', path, formatOf(source.format))
-      const response = await api.mediaPrefix(source.url, deadline, expanded)
+      const response = await api.mediaRange(source.url, deadline, start, length)
       api.check()
       path.mediaHttp = statusCode(response.status) || 0
       const rejected = { issue: Issue.MediaRedirect, http: response.status }
       if (response.redirected) return rejected
-      if (!redirectCodes.includes(response.status)) return checkPrefix(response, source, expanded ? 131072 : 4096, android)
+      if (!redirectCodes.includes(response.status)) return checkRange(response, source, start, length, android)
       // No automatic following, account headers, or re-signing. A fresh
       // bridge request checks host grants again. Share the hop budget
       // across both reads, alternate formats and same-track renewal.
@@ -94,7 +94,7 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
     }
   }
   try {
-    const first = await read(false)
+    let first = await read(false)
     api.check()
     const invalid = (): Result => ({ issue: Issue.MediaBytes, http: Number(path.mediaHttp) })
     if (!first) return invalid()
@@ -103,6 +103,17 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
     // An MP4 outside the independent audio set is never passed through.
     // Prove one AAC track and no video, including when HTTP contradicted
     // an audio MIME. One larger read may complete a split initialization.
+    if (start) {
+      // The CDN reports a generic container despite the audio declaration.
+      // Read its real initialization table before handing it to the host.
+      start = 0
+      path.native = false
+      const header = await read(false)
+      api.check()
+      if (header && 'issue' in header) return header
+      if (!header || header.size !== first.size) return invalid()
+      first = header
+    }
     let layout = inspectMP4(first.bytes)
     if (layout === 'more' && first.size && first.size > first.bytes.length && deadline - Date.now() > 350) {
       const next = await read(true)
@@ -131,6 +142,14 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
 type Entry = { until: number, result?: Result, path?: Shape }
 type Checks = { items: Map<Choice, Entry>, denial?: Entry }
 
+// Only representation-local failures may try a different file. A refusal,
+// user grant, unsupported redirect or throttling ends the operation.
+export function canFallback(result: { issue: Issue, http: number }) {
+  return result.issue === Issue.MediaBytes || result.issue === Issue.VideoTrack ||
+    result.issue === Issue.MediaTransport || result.issue === Issue.Expiry ||
+    result.issue === Issue.MediaStatus && [404, 408, 410, 416, 500, 502, 503, 504].includes(result.http)
+}
+
 const pause = () => new Promise<void>(done => setTimeout(done, 40))
 const stale = { issue: Issue.Expiry, http: 0 } as const
 
@@ -145,85 +164,52 @@ export function mediaDelivery(api: Client) {
     const item = checks?.items.get(choice)
     if (item && item.until > Date.now()) return item.result
   }
-  async function select(resource: Resource, choice: Choice, deadline: number, path: Shape, retryFormat = true): Promise<Result> {
-    const { data, choices } = resource
+  async function select(resource: Resource, choice: Choice, deadline: number, path: Shape): Promise<Result> {
+    const { data } = resource
     const checks: Checks = recent.get(resource) ?? { items: new Map() }
     recent.set(resource, checks)
-    function selectPath(t: Choice) {
-      path.normalizedN = !!t.context?.normalizedN
-      path.selected = t.inspect ? 3 : t.source.format === 'opus' ? 2 : 1
-      path.tier = tiers.indexOf(t.quality) + 1
-    }
-    selectPath(choice)
+    path.normalizedN = !!choice.context?.normalizedN
+    path.selected = choice.inspect ? 3 : choice.source.format === 'opus' ? 2 : 1
+    path.tier = tiers.indexOf(choice.quality) + 1
+    path.native = !!choice.native
+    path.seekRange = false
+    delete path.mediaHttp
     const pending = checks.items.get(choice)
     for (let n = 0; pending && !pending.result && pending.until > Date.now() &&
-      checks.items.get(choice) === pending && n < 10; n++) {
+      checks.items.get(choice) === pending && n < 10 && deadline - Date.now() > 350; n++) {
       await pause()
       api.check()
     }
     const cached = previous(resource, choice)
     if (cached) {
       path.cache = true
-      if (cached === checks.denial?.result) Object.assign(path, checks.denial?.path)
-      else if (cached === checks.items.get(choice)?.result) Object.assign(path, checks.items.get(choice)?.path)
+      const proof = cached === checks.denial?.result ? checks.denial?.path : checks.items.get(choice)?.path
+      if (proof && cached !== stale) Object.assign(path, proof, { redirects: path.redirects || proof.redirects })
       return cached
     }
     delete path.cache
     const nonce = api.playbackNonce()
     const version = api.playerConfig(data).clientVersion
-    const current = prepare(choice, nonce, version)
+    const current = resource.web ? { source: choice.source } : prepare(choice, nonce, version)
     if (!choice.inspect && String(api.coda.device.platform) !== 'android') return current
-    // A complete independent AAC file has one native owner. The host
-    // rechecks permissions, redirects, duration and media on its own.
-    // Do not consume the same Range in the JS bridge before handing it off.
-    if (choice.native) {
-      api.check()
-      const until = Math.min(Date.now() + 10_000, expiresAt(resource, choice) - 60_000)
-      if (until <= Date.now()) return stale
-      path.native = true
-      checks.items.set(choice, { result: current, until, path: { native: true } })
-      return current
-    }
     const entry: Entry = { until: Date.now() + 400 }
     checks.items.set(choice, entry)
     try {
-      let used = choice
-      let result = await probe(api, current, deadline, path, data.streamingData)
+      const result = await probe(api, current, deadline, path, data.streamingData)
       api.check()
-      // One independent alternate and one MP4 inspection at most, inside
-      // the same deadline. Never continue past a refusal or an I/O failure.
-      while (retryFormat && !used.inspect && 'issue' in result && result.issue === Issue.MediaBytes &&
-          [200, 206].includes(result.http) && deadline - Date.now() > 350) {
-        if (checks.denial && checks.denial.until > Date.now()) break
-        const eligible = choices.filter(t => t.quality === choice.quality && t.trackId === choice.trackId &&
-          t.language === choice.language && t.variant === choice.variant && t.drc === choice.drc && t.voiceBoost === choice.voiceBoost &&
-          t.source.url !== choice.source.url && t.source.url !== used.source.url &&
-          expiresAt(resource, t) > Date.now() + 60_000)
-        const independent = used === choice && (eligible.find(t => !t.inspect && t.source.format !== choice.source.format) ??
-          eligible.find(t => !t.inspect && t.itag && choice.itag && t.itag !== choice.itag))
-        const other = independent || eligible.find(t => t.inspect)
-        if (!other) break
-        path.fallback = true
-        selectPath(other)
-        route(api, 'retry', path, formatOf(other.source.format), result.issue)
-        used = other
-        result = await probe(api, prepare(other, nonce, version), deadline, path, data.streamingData)
-        api.check()
-        if ('issue' in result) result.alternate = true
-      }
-      const proof: Shape = { redirects: path.redirects || 0, selected: path.selected, normalizedN: path.normalizedN,
-        fallback: !!path.fallback, videoTrack: !!path.videoTrack }
+      const proof: Shape = { redirects: path.redirects || 0, mediaHttp: 'issue' in result ? result.http : path.mediaHttp || 0, seekRange: path.seekRange, videoTrack: !!path.videoTrack }
       if ('issue' in result && result.issue === Issue.MediaDenied) {
         // Apply an explicit refusal across this response, even if the
         // request was slower than another caller's format check.
         checks.denial = { result, path: proof, until: Date.now() + 10_000 }
       }
       if (checks.denial && checks.denial.until > Date.now()) return checks.denial.result!
-      if (!('issue' in result) && expiresAt(resource, used) <= Date.now() + 60_000) {
-        return used === choice ? stale : { ...stale, alternate: true }
+      if (!('issue' in result) && expiresAt(resource, choice) <= Date.now() + 60_000) {
+        return stale
       }
-      if (!('issue' in result) || result.issue === Issue.MediaBytes || result.issue === Issue.VideoTrack || result.http === 410) {
-        entry.until = Math.min(Date.now() + 10_000, expiresAt(resource, used) - 60_000)
+      if (!('issue' in result) || canFallback(result)) {
+        const transient = 'issue' in result && (result.issue === Issue.MediaTransport || result.http >= 500 || result.http === 408)
+        entry.until = Math.min(Date.now() + (transient ? 1500 : 10_000), expiresAt(resource, choice) - 60_000)
         entry.result = result
         entry.path = proof
       }

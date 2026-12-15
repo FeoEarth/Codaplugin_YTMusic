@@ -73,6 +73,7 @@
   "player-track": "無法確認原音軌或音軌已變更，請嘗試換源。",
   "player-headers": "此音軌需要宿主無法傳遞的額外請求標頭。",
   "player-guest-permission": "宿主已封鎖播放查詢，請檢查外掛對 youtubei.googleapis.com 的網路權限。",
+  "player-web-permission": "影片音源需要 www.youtube.com 的網路權限，請在外掛設定中單獨授權。",
   "player-music-permission": "宿主已封鎖播放查詢，請檢查外掛對 music.youtube.com 的網路權限。",
   "channel-web-permission": "宿主已封鎖對 www.youtube.com 的頻道查詢，請檢查外掛版本和網路權限。",
   "channel-web-permission-android": "頻道查詢遭攔截。點「前往權限管理」→「進階網路設定」，單獨開啟 www.youtube.com，點頂部「儲存變更」後重新登入。",

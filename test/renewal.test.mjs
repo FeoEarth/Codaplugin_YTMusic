@@ -87,7 +87,7 @@ test('a refreshed response cannot switch media, account, language, duration or a
 })
 
 test('no reauthorization loop or client switching on denial, rate limits, permissions, 5xx or repeated 410', async () => {
-  for (const status of [401, 403, 404, 410, 429, 503]) {
+  for (const status of [401, 403, 410, 429, 503]) {
     const app = fixture({ media: () => reply('', status) })
     await assert.rejects(source(app), e => e.details.structure.mediaHttp === status)
     assert.equal(app.calls.length, status === 410 ? 4 : 2)
@@ -140,4 +140,35 @@ test('select the complete same-language file instead of a higher-rate preview an
     } }) })
     await assert.rejects(source(bad), e => e.details.code === 940)
   }
+})
+
+test('a missing public video file can use WEB once, without reusing a failed URL or changing tracks', async () => {
+  for (const change of ['valid', 'duplicate', 'different', 'denied']) {
+    const app = fixture({ read(n) {
+      const d = player(change === 'duplicate' ? 1 : n)
+      if (n > 1 && change === 'different') d.streamingData.adaptiveFormats[0].audioTrack.id = 'private-other'
+      if (n > 1 && change === 'denied') d.playabilityStatus.status = 'LOGIN_REQUIRED'
+      return d
+    }, media: n => n === 1 ? reply('', 404) : prefix() })
+    if (change === 'valid') {
+      assert.equal((await source(app)).url, audio(2).url)
+      assert.equal((await options(app))[0].restriction, undefined)
+      assert.equal((await source(app)).url, audio(2).url)
+    } else {
+      const issue = { duplicate: 939, different: 930, denied: 910 }[change]
+      await assert.rejects(source(app), e => e.details.issue === issue)
+    }
+    assert.deepEqual(app.calls.filter(c => c.path === 'player').map(c => c.json.context.client.clientName), ['WEB_REMIX', 'WEB'])
+    assert.equal(app.calls.length, change === 'valid' ? 4 : 3)
+    assert.doesNotMatch(JSON.stringify(app.logs), /private|https?:|abcdefghijk/)
+  }
+})
+
+test('Android re-entry after host cache expiry requests fresh player data', async () => {
+  let now = Date.now()
+  const app = fixture({ clock: class extends Date { static now() { return now } } })
+  assert.equal((await source(app)).url, audio(1).url)
+  now += 16000
+  assert.equal((await source(app)).url, audio(2).url)
+  assert.equal(app.calls.length, 4)
 })

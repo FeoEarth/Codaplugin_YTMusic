@@ -2,7 +2,7 @@
   "coda": 1,
   "id": "youtube-music",
   "name": "YouTube Music",
-  "version": "1.2.8",
+  "version": "1.2.9",
   "author": "FeoEarth",
   "description": {
     "zh-Hans": "非官方 YouTube Music，支持音乐库、歌词和公开视频搜索。部分曲目需用官方播放器。",

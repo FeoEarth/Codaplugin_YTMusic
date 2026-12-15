@@ -28,7 +28,7 @@ function paired(player, id) {
 async function network(call) {
   const { data, status } = await guest(call)
   if (call.path === 'player') {
-    if (call.json.context?.client?.clientName !== 'WEB_REMIX' || call.json.isAudioOnly !== true) {
+    if (!['WEB_REMIX', 'WEB'].includes(call.json.context?.client?.clientName) || call.json.isAudioOnly !== true) {
       throw Error('Unexpected playback context')
     }
     const media = data?.streamingData

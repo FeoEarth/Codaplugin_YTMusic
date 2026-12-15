@@ -2,11 +2,13 @@ import { supportedPlayer } from './media-signature'
 import { type Raw, rows } from './tree'
 
 type PlayerConfig = { clientVersion: string, signatureTimestamp?: number }
-type ResponseConfig = PlayerConfig & { receivedAt: number }
+type ResponseConfig = PlayerConfig & { receivedAt: number, web: boolean }
 
 // WEB_REMIX bootstrap published in InnerTubeX's YouTubeClient.
 // The account switcher is a separate client and supplies no Music hints.
 const musicVersion = '1.20260707.12.00'
+// WEB does not inherit Music's player, visitor or signature state.
+export const webPlayer: PlayerConfig = { clientVersion: '2.20260708.00.00' }
 const maxAge = 60 * 60_000
 
 function version(value: unknown) {
@@ -104,7 +106,7 @@ export class PlayerConfigs {
     const next = configuration(data, request, player)
     const matches = next && next.clientVersion === request.clientVersion && next.signatureTimestamp === request.signatureTimestamp
     if (player) this.responses.set(data, {
-      receivedAt, clientVersion: request.clientVersion, signatureTimestamp: matches ? request.signatureTimestamp : undefined
+      receivedAt, web: request === webPlayer, clientVersion: request.clientVersion, signatureTimestamp: matches ? request.signatureTimestamp : undefined
     })
     // A late result can describe its own request, but cannot roll a newer
     // configuration back or repopulate an invalidated cache.
@@ -114,6 +116,6 @@ export class PlayerConfigs {
   }
 
   forResponse(data: Raw): ResponseConfig {
-    return this.responses.get(data) ?? { clientVersion: '', receivedAt: 0 }
+    return this.responses.get(data) ?? { clientVersion: '', receivedAt: 0, web: false }
   }
 }

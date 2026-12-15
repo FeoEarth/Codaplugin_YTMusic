@@ -103,7 +103,7 @@ async function replay(classpath, { bytes, format, actualMs }, variant, denyRepea
     if (c.path === 'player' && c.json.videoId === song.id) return reply(player)
     assert.ok(sourceFormat(player, song.id, c.url) === format)
     assert.ok(c.method === 'GET' && c.cookies === false && c.redirect === 'manual')
-    assert.deepEqual({ ...c.headers }, { Range: 'bytes=0-4095' })
+    assert.deepEqual({ ...c.headers }, { Range: legacy ? 'bytes=0-4095' : 'bytes=262144-266239' })
     return fetch('http://127.0.0.1:' + port + '/audio', { redirect: 'manual', headers: { ...c.headers, 'User-Agent': c.userAgent } })
   }, { platform: 'android', variant })
   try {
@@ -117,7 +117,7 @@ async function replay(classpath, { bytes, format, actualMs }, variant, denyRepea
     await promisify(execFile)('java', ['-cp', classpath, 'org.feoearth.coda.ReaderCheckKt', path, String(port),
       String(song.durationMs), String(source.durationMs), String(actualMs), denied ? 'denied' : 'ok'], { timeout: 15000 })
     assert.equal(prefixes, legacy ? 2 : 1)
-    assert.equal(ranges, denied ? 0 : 4)
+    assert.equal(ranges, denied ? 0 : legacy ? 4 : 5)
     console.log('PASS', legacy ? 'I' : manifest.version, 'deny duplicate', denyRepeat, 'prefix GETs', prefixes,
       'host prefix status', denied ? 403 : 206, 'nonzero 206 reads', ranges)
   } finally {

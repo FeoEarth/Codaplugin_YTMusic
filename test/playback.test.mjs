@@ -674,3 +674,64 @@ test('fulfilled WEB_REMIX layouts count in-stream content and overlay slots sepa
     assert.equal(app.calls.length, 1)
   }
 })
+
+test('public video technical fallback uses one isolated WEB request and preserves the active session', async () => {
+  const credentials = { userid: '@private', sid: 'private-sid', api: 'private-api', authUser: '2' }
+  const videoDetails = { videoId: song.id, musicVideoType: 'MUSIC_VIDEO_TYPE_UGC' }
+  const gap = player([], { videoDetails, streamingData: { serverAbrStreamingUrl: privateUrl } })
+  for (const premium of [null, false, true]) {
+    const signedIn = premium != null
+    const responseContext = { mainAppWebResponseContext: { loggedOut: !signedIn, isPremium: premium } }
+    const app = host(c => reply(c.json.context.client.clientName === 'WEB'
+      ? player([aac()], { videoDetails, responseContext })
+      : { ...gap, responseContext: { ...responseContext, visitorData: 'private-visitor' } }))
+    if (signedIn) await app.caps['auth@1'].restoreSession({ ...credentials, cookieScope: 'youtube.com' })
+    assert.equal((await options(app))[0].restriction, undefined)
+    assert.equal((await source(app)).url, privateUrl)
+    assert.equal(app.calls.length, 2)
+    const [music, web] = app.calls
+    assert.equal(music.json.context.client.clientName, 'WEB_REMIX')
+    assert.equal(web.json.context.client.clientName, 'WEB')
+    assert.equal(web.headers.Origin, 'https://www.youtube.com')
+    assert.equal(web.json.videoId, song.id)
+    assert.equal(new URL(web.url).hostname, signedIn ? 'www.youtube.com' : 'youtubei.googleapis.com')
+    assert.equal(web.headers['X-Goog-AuthUser'], signedIn ? '2' : undefined)
+    assert.equal(!!web.headers.Cookie, signedIn)
+    assert.equal(!!web.headers.Authorization, signedIn)
+    assert.equal(web.json.context.client.visitorData, undefined)
+    assert.equal(web.headers['X-Goog-Visitor-Id'], undefined)
+    assert.equal(web.json.playbackContext, undefined)
+    assert.equal(web.json.params, undefined)
+    assert.equal(web.cookies, false)
+    safe(app)
+  }
+  const local = appFor(gap)
+  await local.caps['auth@1'].restoreSession(credentials)
+  await denied(local, 924)
+  assert.equal(local.calls.length, 1)
+  const lost = host(c => reply(c.json.context.client.clientName === 'WEB' ? player([aac()], { videoDetails }) : gap))
+  await lost.caps['auth@1'].restoreSession({ ...credentials, cookieScope: 'youtube.com' })
+  await denied(lost, 910, 'auth-required')
+  assert.equal(lost.calls.length, 2)
+  for (const [extra, issue] of [
+    [{ videoDetails: { ...videoDetails, musicVideoType: 'MUSIC_VIDEO_TYPE_ATV' } }, 924],
+    [{ adBreaks: [{}] }, 920], [{ streamingData: { drmParams: 'private' } }, 921],
+    [{ playabilityStatus: { status: 'UNPLAYABLE' } }, 915]
+  ]) {
+    const app = appFor({ ...gap, ...extra })
+    await denied(app, issue)
+    assert.equal(app.calls.length, 1)
+  }
+})
+
+test('only an explicitly premium-only rendition needs positive entitlement, regardless of bitrate', async () => {
+  for (const premium of [null, false, true]) {
+    const app = appFor(player([aac(), aac({ requiresPremium: true, bitrate: 256000, url: privateUrl + '&high=1' })],
+      { responseContext: { mainAppWebResponseContext: { isPremium: premium, loggedOut: premium == null } } }))
+    if (premium != null) await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private-api', sid: 'private-sid' })
+    const high = (await options(app)).find(o => o.quality === 'exhigh')
+    assert.equal(!!high.restriction, !premium)
+    assert.equal((await source(app, 'exhigh')).bitrate, premium ? 256000 : 128000)
+    safe(app)
+  }
+})

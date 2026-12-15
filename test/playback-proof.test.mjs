@@ -120,6 +120,11 @@ for (const format of ['m4a', 'fragmented', 'mp4', 'opus']) {
       const app = host(call => {
         if (call.path === 'player') return reply(data)
         assert.equal(call.redirect, 'manual')
+        if (format === 'fragmented') {
+          const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(call.headers.Range).map(Number)
+          assert.ok(start >= 4096 && end === start + 4095 && end < media.length)
+          return reply(media.subarray(start, end + 1), 206, { 'Content-Range': 'bytes ' + start + '-' + end + '/' + media.length })
+        }
         if (call.url === mediaUrl) {
           hops.push({ from: call.url, status: 302, location: target })
           return reply('', 302, { Location: target })
@@ -132,7 +137,8 @@ for (const format of ['m4a', 'fragmented', 'mp4', 'opus']) {
       const prepared = await app.caps['playback.audio@1'].getAudioSource(song, 'higher')
       assert.equal(prepared.format, opus ? 'opus' : 'm4a')
       if (format === 'fragmented') {
-        assert.equal(app.calls.length, 1)
+        assert.equal(app.calls.length, 2)
+        assert.equal(app.calls[1].url, prepared.url)
         assert.ok(prepared.url.startsWith(item.url + '&cver='))
         const edge = prepared.url.replace('test.googlevideo', 'edge.googlevideo') + '&redirect_counter=1'
         const get = async (url, start, end) => {

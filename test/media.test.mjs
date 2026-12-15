@@ -141,7 +141,7 @@ test('transport errors, invalid ranges and wrong containers cannot count as medi
   }
 })
 
-test('only a mismatched successful read can try a second container in the same tier', async () => {
+test('a corrupt read selects another container or downgrades to the actual lower tier', async () => {
   const app = appFor(() => prefix(), [opus, aac])
   const chosen = await source(app)
   assert.equal(chosen.format, 'm4a')
@@ -153,8 +153,11 @@ test('only a mismatched successful read can try a second container in the same t
   assert.equal((await source(app)).url, chosen.url)
   assert.equal(app.calls.length, 3)
   const lower = appFor(() => prefix(), [opus, { ...aac, bitrate: 64000 }])
-  await assert.rejects(source(lower), e => e.details.code === 940)
-  assert.equal(lower.calls.length, 2)
+  const degraded = await source(lower)
+  assert.equal(degraded.quality, 'standard')
+  assert.equal(degraded.bitrate, 64000)
+  assert.equal(lower.calls.length, 3)
+  assert.ok((await tiers(lower)).find(t => t.quality === 'higher').restriction)
 })
 
 test('an outstanding media read cannot block a second caller or survive an account change', async () => {
@@ -289,4 +292,27 @@ test('a cancelled account cannot follow a late Location on the new account', asy
   await assert.rejects(pending, e => e.code === 'cancelled')
   assert.equal(app.calls.length, 2)
   safe(app)
+})
+
+test('candidate queue deduplicates exact URLs, limits retries and reports the delivered tier', async () => {
+  const lower = { ...aac, bitrate: 64000, url: aac.url + '&lower=1' }
+  const tracks = [opus, { ...opus }, aac, lower, { ...lower, url: lower.url + '&backup=1' }]
+  for (const status of [404, 408, 416, 502, 503, 504, 0]) {
+    const app = appFor(c => {
+      if (c.url.startsWith(lower.url)) return prefix()
+      if (!status) throw { code: 'network' }
+      return reply('', status)
+    }, tracks)
+    const result = await source(app)
+    assert.equal(result.quality, 'standard')
+    assert.equal(result.bitrate, 64000)
+    assert.equal(app.calls.length, 4)
+    assert.equal(JSON.parse(app.logs.at(-1)[6]).downgrade, true)
+    assert.equal((await source(app)).url, result.url)
+    assert.equal(app.calls.length, 4)
+    safe(app)
+  }
+  const failed = appFor(() => reply('', 404), tracks)
+  await assert.rejects(source(failed), e => e.details.issue === 939 && e.details.structure.reads === 3)
+  assert.equal(failed.calls.length, 4)
 })

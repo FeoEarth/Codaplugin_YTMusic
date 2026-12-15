@@ -19,8 +19,8 @@ const video = /^(?:avc[13]|av01|vp0?9|hvc1|hev1)(?:\.[a-z\d]+)*$/
 
 export function knownContainer(itag?: number) {
   if (!itag) return
-  if ([139, 140, 141].includes(itag)) return 'audio/mp4'
-  if ([249, 250, 251].includes(itag)) return 'audio/webm'
+  if ([139, 140, 141, 599].includes(itag)) return 'audio/mp4'
+  if ([249, 250, 251, 600].includes(itag)) return 'audio/webm'
   if ([18, 22, 37, 38].includes(itag)) return 'video/mp4'
 }
 
@@ -33,8 +33,11 @@ function codec(f: Raw, muxed: boolean, inspect: boolean) {
   const type = container(mime)
   const codecs = params.filter(x => /^codecs\b/.test(x))
   if (codecs.length > 1) return
-  const value = codecs[0]?.match(/^codecs\s*=\s*(?:"([^"]+)"|([\w.]+))$/)
-  const names = (value?.[1] || value?.[2] || '').split(',').map(x => x.trim())
+  const value = codecs[0]?.match(/^codecs\s*=\s*(?:"([^"]+)"|'([^']+)'|([\w., -]+))$/)
+  const declared = (value?.[1] || value?.[2] || value?.[3] || '').replace(/\s/g, '')
+  const extra = str(f.codecs).toLowerCase().replace(/\s/g, '')
+  if (codecs.length && (!declared || extra && extra !== declared)) return
+  const names = (declared || extra).split(',')
   if (muxed) {
     // A video container alone does not establish that there is an AAC track.
     if (type === 'video/mp4' && names.length === 2 && names.some(n => video.test(n)) &&
@@ -42,14 +45,16 @@ function codec(f: Raw, muxed: boolean, inspect: boolean) {
     return
   }
   if (f.width || f.height || f.qualityLabel) return
-  if (codecs.length) {
+  if (declared || extra) {
     if (names.length !== 1) return
     if ((type === 'audio/mp4' || inspect) && aac.test(names[0])) return 'AAC'
     if (type === 'audio/webm' && names[0] === 'opus') return 'Opus'
     return
   }
   // Only infer a missing codec for known, matching audio container + itag pairs.
-  if (type !== knownContainer(metric(f.itag))) return
+  const known = knownContainer(metric(f.itag))
+  if (type === 'application/mp4' && known === 'audio/mp4') return 'AAC'
+  if (type !== known) return
   if (type === 'audio/mp4') return 'AAC'
   if (type === 'audio/webm') return 'Opus'
 }
@@ -91,30 +96,41 @@ export function sameTrack(f: Format, primary?: Format) {
 }
 
 export function formats(media?: Raw) {
-  const adaptive = rows(media?.adaptiveFormats), regular = rows(media?.formats)
+  const adaptive = rows(media?.adaptiveFormats ?? media?.adaptive_formats), regular = rows(media?.formats)
   const all = [...adaptive, ...regular]
-  const manifest = (f: Raw) => /^(?:audio|application)\/(?:[\w.-]*mpegurl|dash\+xml)(?:;|$)/i.test(str(f.mimeType))
-  const manifests = all.filter(manifest).length
-  const audio = all.flatMap((f, i) => /^audio\//i.test(str(f.mimeType)) && !manifest(f)
-    ? [format(f, i < adaptive.length ? 'adaptive' : 'audio')] : [])
-  // A generic MP4 or a video MIME with a single AAC declaration is a
-  // hypothesis. Only an actual audio-only initialization can confirm it.
-  const mp4 = all.filter(f => /^(?:application|video)\/mp4\b/i.test(str(f.mimeType)))
-    .map(f => format(f, 'mp4')).filter(f => f.codec === 'AAC')
-  // Muxed files are progressive formats. Never promote video-only DASH entries.
-  const muxed = regular.filter(f => /^video\/mp4\b/i.test(str(f.mimeType)))
-    .map(f => format(f, 'muxed')).filter(f => f.codec)
+  const audio: Format[] = [], mp4: Format[] = [], muxed: Format[] = []
+  let manifests = 0
+  for (const [i, raw] of all.entries()) {
+    const adaptiveFile = i < adaptive.length
+    const mime = str(raw.mimeType ?? raw.mime_type) || knownContainer(metric(raw.itag)) || ''
+    const type = container(mime.split(';')[0].trim().toLowerCase())
+    const f = mime === raw.mimeType ? raw : { ...raw, mimeType: mime }
+    if (/^(?:audio|application)\/(?:[\w.-]*mpegurl|dash\+xml)$/.test(type)) {
+      manifests++
+    } else if (type.startsWith('audio/')) {
+      audio.push(format(f, adaptiveFile ? 'adaptive' : 'audio'))
+    } else if (type === 'application/mp4' || type === 'video/mp4') {
+      // Only a track-table inspection can promote these to standalone AAC.
+      const entry = format(f, 'mp4')
+      if (entry.codec) mp4.push(entry)
+      else if (!adaptiveFile && type === 'video/mp4') {
+        const mixed = format(f, 'muxed')
+        if (mixed.codec) muxed.push(mixed)
+      }
+    }
+  }
   return { audio, mp4, muxed, adaptive, regular, all, manifests }
 }
 
-export function metrics({ raw, inspect }: Format) {
-  const size = metric(raw.contentLength), durationMs = metric(raw.approxDurationMs)
+export function metrics({ raw, inspect }: Format, file?: { size?: number, durationMs?: number }) {
+  const size = metric(raw.contentLength) ?? file?.size
+  const durationMs = metric(raw.approxDurationMs) ?? file?.durationMs
   // The file size, bitrate and averageBitrate include the video in a progressive
   // file. Only use an explicit audio bitrate in bps or the service's audio tier.
   const audioRate = metric(raw.audioBitrate)
   const fileRate = metric(raw.averageBitrate) ?? metric(raw.bitrate)
   const valid = audioRate && audioRate >= 8000 && audioRate <= 1024000 && (!fileRate || audioRate < fileRate)
-  const reported = inspect ? (valid ? audioRate : undefined) : fileRate
+  const reported = inspect ? (valid ? audioRate : undefined) : fileRate ?? (valid ? audioRate : undefined)
   const bitrate = reported ?? (!inspect && size && durationMs ? positive(Math.round(size / durationMs * 8000)) : undefined)
   return { size, durationMs, bitrate, estimated: !!bitrate && !reported, tier: quality(raw, bitrate) }
 }

@@ -1,19 +1,19 @@
 import { type Raw, rows } from './tree'
 
+const metadata = new Set(['trackingParams', 'adSlotLoggingData', 'adLayoutLoggingData', 'loggingDirectives', 'clickTrackingParams'])
+const infoOnly = (v: Raw) => Object.keys(v).every(k => metadata.has(k))
+
 function legacyConfig(item: Raw) {
   const config = item.playerLegacyDesktopWatchAdsRenderer
-  if (config && typeof config === 'object' && !Array.isArray(config) &&
-      Object.keys(item).every(k => k === 'playerLegacyDesktopWatchAdsRenderer' || k === 'trackingParams') &&
-      Object.keys(config).every(k => ['showInstream', 'showCompanion', 'useGut', 'playerAdParams', 'gutParams'].includes(k))) {
+  if (single(item, 'playerLegacyDesktopWatchAdsRenderer') && typeof config === 'object' && !Array.isArray(config) &&
+      Object.keys(config).every(k => metadata.has(k) || ['showInstream', 'showCompanion', 'useGut', 'playerAdParams', 'gutParams'].includes(k))) {
     return config
   }
 }
 
-// Proto JSON can omit a false companion flag. Never infer a disabled
-// in-stream path from omission or disregard a positive ad signal.
+// A disabled in-stream placement or just logging metadata carries no ad media.
 function inactiveAd(config: Raw) {
-  return config.showInstream === false && (config.showCompanion === false || config.showCompanion === undefined) &&
-    (config.useGut === false || config.useGut === undefined)
+  return infoOnly(config) || config.showInstream === false && (config.useGut === false || config.useGut === undefined)
 }
 
 function entries(value: unknown) {
@@ -25,17 +25,15 @@ function emptyForecast(item: Raw) {
   const renderer = placement?.renderer
   const forecast = renderer?.clientForecastingAdRenderer
   // A configured break around a forecast is still a scheduled placement.
-  return (!placement?.config || typeof placement.config === 'object' && !Object.keys(placement.config).length) &&
-    !!forecast && typeof forecast === 'object' && !Array.isArray(forecast) &&
-    !Object.keys(forecast).length && Object.keys(renderer).length === 1 &&
-    Object.keys(placement).every(k => ['renderer', 'config', 'trackingParams'].includes(k)) &&
-    Object.keys(item).length === 1
+  return single(item, 'adPlacementRenderer') && (!placement.config ||
+      typeof placement.config === 'object' && infoOnly(placement.config)) &&
+    !!forecast && typeof forecast === 'object' && !Array.isArray(forecast) && infoOnly(forecast) &&
+    single(renderer, 'clientForecastingAdRenderer') &&
+    Object.keys(placement).every(k => k === 'renderer' || k === 'config' || metadata.has(k))
 }
 
-// Only allow a single renderer alongside known tracking metadata. Its
-// values are not inspected. Another renderer changes playback semantics.
 function single(value: Raw, name: string) {
-  return !!value?.[name] && Object.keys(value).every(k => k === name || k === 'trackingParams' || k === 'adSlotLoggingData')
+  return !!value?.[name] && Object.keys(value).every(k => k === name || metadata.has(k))
 }
 
 function offset(value: unknown) {
@@ -124,15 +122,22 @@ export function advertising(data: Raw) {
   const breaks = lookups.length
   // A service lookup may accompany the two slots. It is not itself an
   // ad creative. Unknown renderers and concrete additional breaks stay held.
-  const known = configs.length === playerAds && !entries(data.adBreaks) &&
+  const scheduled = entries(data.adBreaks)
+  const known = configs.length === playerAds && !scheduled &&
     slots.length === adSlots && breaks + forecasts === adPlacements && lookups.every(entry => {
-      const renderer = entry.adPlacementRenderer.renderer
+      const placement = entry.adPlacementRenderer, renderer = placement.renderer
       const lookup = renderer.adBreakServiceRenderer
-      return single(renderer, 'adBreakServiceRenderer') && !Array.isArray(lookup) && typeof lookup === 'object' &&
-        Object.keys(lookup).every(k => k === 'prefetchMilliseconds' || k === 'getAdBreakUrl' || k === 'trackingParams')
+      return single(entry, 'adPlacementRenderer') && !placement.requiresPlayback && !placement.config?.requiresPlayback &&
+        single(renderer, 'adBreakServiceRenderer') && !Array.isArray(lookup) && typeof lookup === 'object' &&
+        Object.keys(lookup).every(k => k === 'prefetchMilliseconds' || k === 'getAdBreakUrl' || metadata.has(k))
     })
-  const adHold = !instream ? Hold.None : !known ? Hold.Placement : inspectPairs(slots, data.videoDetails?.videoId)
+  const lookupOnly = known && !adSlots && inactive === playerAds && lookups.every(({ adPlacementRenderer: r }) =>
+    !r.config && typeof r.renderer.adBreakServiceRenderer.getAdBreakUrl === 'string' &&
+    !!r.renderer.adBreakServiceRenderer.getAdBreakUrl && Object.keys(r).every(k => k === 'renderer' || metadata.has(k)))
+  const needsAdPlayer = !lookupOnly
+  const adHold = !needsAdPlayer ? Hold.None : !instream ? (scheduled || breaks ? 7 : adSlots ? 8 : 9) :
+    !known ? Hold.Placement : inspectPairs(slots, data.videoDetails?.videoId)
   const skippable = !!instream && adHold === Hold.None
   return { adSlots, adPlacements, playerAds, inactive, forecasts, filled: layouts.length, instream, overlays, breaks, skippable, adHold,
-    needsAdPlayer: !!(adSlots || adPlacements > forecasts || playerAds > inactive || entries(data.adBreaks)) }
+    scheduled, lookupOnly: lookupOnly && breaks > 0, needsAdPlayer }
 }

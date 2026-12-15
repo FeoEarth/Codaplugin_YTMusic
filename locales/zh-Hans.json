@@ -73,6 +73,7 @@
   "player-track": "无法确认原音轨或音轨已变更，请尝试换源。",
   "player-headers": "此音轨需要宿主无法传递的额外请求头。",
   "player-guest-permission": "宿主已拦截播放查询，请检查插件对 youtubei.googleapis.com 的网络权限。",
+  "player-web-permission": "视频音源需要 www.youtube.com 的网络权限，请在插件设置中单独授权。",
   "player-music-permission": "宿主已拦截播放查询，请检查插件对 music.youtube.com 的网络权限。",
   "channel-web-permission": "宿主阻止了对 www.youtube.com 的频道查询，请检查插件版本和网络权限。",
   "channel-web-permission-android": "频道查询被拦截。点「前往权限管理」→「高级网络设置」，单独开启 www.youtube.com，点顶部「保存更改」后重新登录。",

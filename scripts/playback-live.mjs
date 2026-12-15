@@ -56,20 +56,21 @@ async function request(url, start, end, phase, size) {
     return { status, location: out.subarray(split + 1).toString() }
   }
   if (status !== 206) {
-    stopped = true
-    // Return the HTTP denial to the plugin for business-code classification.
-    if (phase === 'prefix' && status >= 300) return { status, media: Buffer.alloc(0) }
+    if (phase === 'prefix' && status >= 300) {
+      stopped = ![404, 408, 410, 416, 500, 502, 503, 504].includes(status)
+      return { status, media: Buffer.alloc(0) }
+    }
     stop()
   }
   if (code) stop()
-  const result = { status, media: out.subarray(0, at), contentRange: codes[3] }
+  const result = { status, start, media: out.subarray(0, at), contentRange: codes[3] }
   if (phase === 'prefix') {
     try { result.total = rangeBytes(result, start, end, size) } catch { stop() }
   }
-  // The optional MP4 inspection can be longer than the next host read.
-  if (prefix && start < prefix.media.length) {
-    const overlap = Math.min(prefix.media.length - start, result.media.length)
-    if (!result.media.subarray(0, overlap).equals(prefix.media.subarray(start, start + overlap))) stop()
+  if (prefix) {
+    const offset = prefix.start ?? 0
+    const from = Math.max(offset, start), to = Math.min(offset + prefix.media.length, end + 1)
+    if (from < to && !result.media.subarray(from - start, to - start).equals(prefix.media.subarray(from - offset, to - offset))) stop()
   }
   return result
 }
@@ -117,16 +118,19 @@ const app = host(async call => {
     // another URL found in this exact player response.
     if (!expanded && prefix && sourceFormat(player, selected, call.url)) hops = []
     const file = sourceFormat(player, selected, call.url, hops)
+    const seek = /^bytes=([1-9]\d*)-(\d+)$/.exec(call.headers.Range)
+    const start = Number(seek?.[1] || 0)
+    if (seek && (platform !== 'android' || start > 262144 || start % 4096 || Number(seek[2]) !== start + 4095)) stop()
     if (!file || call.method !== 'GET' || call.cookies !== false || call.redirect !== 'manual' ||
         call.userAgent !== (platform === 'android' ? 'Coda Android' : undefined) ||
-        Object.keys(call.headers).length !== 1 || !expanded && call.headers.Range !== 'bytes=0-4095' ||
+        Object.keys(call.headers).length !== 1 || !expanded && !seek && call.headers.Range !== 'bytes=0-4095' ||
         platform !== 'android' && !/^(application|video)\/mp4/.test(file.mimeType) ||
         expanded && (!prefix || !hops.length && app.calls.at(-2)?.url !== call.url)) stop()
     prefixes++
     const fields = new URL(call.url).searchParams
-    console.log('  Music', fields.get('c') === 'WEB_REMIX', 'client version', fields.has('cver'), 'playback nonce', fields.has('cpn'))
+    console.log('  offset', start, 'Music', fields.get('c') === 'WEB_REMIX', 'client version', fields.has('cver'), 'playback nonce', fields.has('cpn'))
     if (!expanded) prefix = undefined
-    const answer = await request(call.url, 0, expanded ? 131071 : 4095, 'prefix', prefix?.total)
+    const answer = await request(call.url, start, expanded ? 131071 : start + 4095, 'prefix', prefix?.total)
     if (redirectCodes.includes(answer.status)) {
       if (!answer.location || hops.length >= 3) stop()
       hops.push({ from: call.url, status: answer.status, location: answer.location })
@@ -140,7 +144,7 @@ const app = host(async call => {
   if (requested && call.path !== 'player' && (call.path !== 'music/get_queue' ||
       call.json.videoIds?.length !== 1 || call.json.videoIds[0] !== requested)) stop()
   if (call.path === 'player' && (!selected || selected !== call.json.videoId ||
-      call.json.context?.client?.clientName !== 'WEB_REMIX' || call.json.isAudioOnly !== true)) stop()
+      !['WEB_REMIX', 'WEB'].includes(call.json.context?.client?.clientName) || call.json.isAudioOnly !== true)) stop()
   let response
   try { response = await guest(call) } catch { stop() }
   const { data, status } = response
@@ -217,7 +221,7 @@ try {
       const s = e.details?.structure
       console.log('  limited', Number(e.details?.issue || e.details?.code) || 0, 'export', Number(e.details?.code) || 0)
       if (s) console.log('  AAC/Opus/MP4/mixed', s.aac, s.opus, s.mp4, s.muxed,
-        'in-stream/breaks', s.instream, s.breaks, 'separate audio', s.separateAd === true, 'normalized n', !!s.normalizedN,
+        'in-stream/breaks', s.instream, s.breaks, 'hold', s.adHold, 'separate audio', s.separateAd === true, 'normalized n', !!s.normalizedN,
         'signatures held/unresolved/unpacked', s.cipherHeld, s.cipherUnresolved, s.unpacked)
       if (e.code === 'verification-required') {
         console.log('  verification notice', app.logs.some(row => row[0].startsWith('[913]')))

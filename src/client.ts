@@ -1,6 +1,6 @@
 import type { Coda, CodaResponse, FetchInit } from '../sdk/coda'
 import { PlayerHints } from './player-context'
-import { PlayerConfigs } from './player-config'
+import { PlayerConfigs, webPlayer } from './player-config'
 import { playerTTL } from './delivery'
 import { mediaURL, redirectCodes } from './media-url'
 import type { OAuth } from './oauth'
@@ -13,7 +13,7 @@ const webOrigin = 'https://www.youtube.com'
 const androidAgent = 'Coda Android'
 const guestAPI = 'https://youtubei.googleapis.com'
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
-type Read = 'music/get_queue' | 'browse' | 'search' | 'music/get_search_suggestions' | 'next' | 'player'
+type Read = 'web-player' | 'music/get_queue' | 'browse' | 'search' | 'music/get_search_suggestions' | 'next' | 'player'
 type Proof = 'account/account_menu' | 'account/accounts_list' | 'browse'
 type Write = 'playlist/create' | 'playlist/delete' | 'browse/edit_playlist' |
   'like/like' | 'like/removelike' | 'subscription/subscribe' | 'subscription/unsubscribe'
@@ -63,6 +63,7 @@ export class Client {
   }
 
   get user() { return this.login?.userid }
+  get canUseWeb() { return !this.login || this.login.kind === 'cookie' && this.login.parentDomain }
   playerConfig(data: Raw) { return this.configs.forResponse(data) }
   fail(code: string, details?: Record<string, number | string>): never {
     throw this.coda.sources.error(code, this.text(code), details)
@@ -83,7 +84,8 @@ export class Client {
     const home = options.cache === 'home'
     const directory = options.cache === 'directory'
     const group = !!options.cache
-    const player = path === 'player'
+    const web = path === 'web-player'
+    const player = path === 'player' || web
     const entries = player ? this.players : this.entries
     const windowMs = group ? 1500 : player ? 600 : 200
     const hit = entries.get(key)
@@ -113,7 +115,7 @@ export class Client {
     try {
       // Snapshot once for the body, headers and eventual media URL. Keep
       // cached selections paired with the request that produced them.
-      const config = this.configs.current()
+      const config = web ? webPlayer : this.configs.current()
       const { signatureTimestamp } = config
       const payload = player && signatureTimestamp
         ? { ...body, playbackContext: { contentPlaybackContext: { signatureTimestamp } } }
@@ -127,13 +129,16 @@ export class Client {
       const owner = entries.get(key) === entry
       if (!options.timed) {
         const valid = !player || data.playabilityStatus?.status === 'OK' && data.videoDetails?.videoId === body.videoId
-        this.configs.observe(data, config, player, owner && valid, receivedAt)
+        this.configs.observe(data, config, player, !web && owner && valid, receivedAt)
       }
       if (owner) {
         entry.data = data
         entry.completed = receivedAt
-        entry.until = entry.completed + (player ? playerTTL(data) : directory ? 300_000 : home ? 120_000 : 45_000)
-        if (!options.timed) this.updateVisitor(data)
+        const ttl = player ? playerTTL(data) : directory ? 300_000 : home ? 120_000 : 45_000
+        // If Android asks again after its 15s descriptor cache expires,
+        // do not hand back the same old player response for another cycle.
+        entry.until = entry.completed + (player && String(this.coda.device.platform) === 'android' ? Math.min(ttl, 10_000) : ttl)
+        if (!options.timed && !web) this.updateVisitor(data)
         if (!options.timed && (path === 'search' || path === 'music/get_queue' || path === 'next' || path === 'browse')) {
           this.hints.remember(data)
         }
@@ -150,7 +155,11 @@ export class Client {
     if (visitor) this.visitor = visitor
   }
 
-  player(videoId: string, fresh = false, deadline = Date.now() + 12_000) {
+  player(videoId: string, fresh = false, deadline = Date.now() + 12_000, web = false) {
+    if (web) {
+      if (!this.canUseWeb) this.fail('auth-required')
+      return this.read('web-player', { videoId, isAudioOnly: true }, { fresh, deadline })
+    }
     const params = this.hints.get(videoId)
     return this.read('player', { videoId, isAudioOnly: true, ...(params && { params }) }, { fresh, deadline })
   }
@@ -163,11 +172,11 @@ export class Client {
 
   // Only the already selected, validated media address is accepted here.
   // Match the Android host's media transport. Never use account headers.
-  async mediaPrefix(url: string, deadline: number, expanded = false) {
+  async mediaRange(url: string, deadline: number, start: number, length: number) {
     if (!mediaURL(url)) this.fail('invalid-response')
     const android = String(this.coda.device.platform) === 'android'
     return this.request(url, { method: 'GET', redirect: 'manual', ...(android && { userAgent: androidAgent }),
-      headers: { Range: expanded ? 'bytes=0-131071' : 'bytes=0-4095' } }, false, Math.min(deadline, Date.now() + 3500))
+      headers: { Range: 'bytes=' + start + '-' + (start + length - 1) } }, false, Math.min(deadline, Date.now() + 3500))
   }
 
   browse(browseId: string, params?: string, fresh = false) {
@@ -290,31 +299,33 @@ export class Client {
     // The mobile lyric renderer is public. No account data is sent for that request.
     // The channel switcher is a YouTube WEB operation, not a Music menu.
     // Only a verified YouTube parent-domain snapshot can be sent to www.
+    const web = path === 'web-player'
     const switcher = path === 'account/accounts_list'
-    const parent = switcher && this.login?.kind === 'cookie' && this.login.parentDomain
+    const parent = (switcher || web) && this.login?.kind === 'cookie' && this.login.parentDomain
     const target = !this.login || timed ? guestAPI : parent ? webOrigin : origin
     // Keep account proofs and writes independent of playback metadata.
     const day = new Date().toISOString().slice(0, 10).replace(/-/g, '')
     const version = timed ? '7.21.50' : switcher ? '2.' + day + '.00.00' : musicVersion ?? '1.' + day + '.01.00'
-    const clientName = timed ? 'ANDROID_MUSIC' : switcher ? 'WEB' : 'WEB_REMIX'
+    const clientName = timed ? 'ANDROID_MUSIC' : switcher || web ? 'WEB' : 'WEB_REMIX'
     const client: Raw = { clientName, clientVersion: version, hl: this.language }
     const oauth = this.login?.kind === 'oauth' && !timed ? this.login : undefined
     const access = oauth ? (await oauth.credentials()).access : undefined
     this.check()
-    if (this.visitor && !timed) client.visitorData = this.visitor
+    if (this.visitor && !timed && !web) client.visitorData = this.visitor
     if (cursor && !/^[a-zA-Z0-9_%=+./-]+$/.test(cursor)) this.fail('pagination')
     const encoded = cursor?.replace(/\+/g, '%2B')
     const query = encoded ? '&ctoken=' + encoded + '&continuation=' + encoded : ''
     const send = async (bearer?: string) => {
       const headers = this.headers(target, bearer)
-      headers['X-YouTube-Client-Name'] = timed ? '21' : switcher ? '1' : '67'
+      if (web) headers.Origin = webOrigin
+      headers['X-YouTube-Client-Name'] = timed ? '21' : switcher || web ? '1' : '67'
       headers['X-YouTube-Client-Version'] = version
       if (client.visitorData) headers['X-Goog-Visitor-Id'] = client.visitorData
-      const res = await this.request(target + '/youtubei/v1/' + path + '?prettyPrint=false' + query, {
+      const res = await this.request(target + '/youtubei/v1/' + (web ? 'player' : path) + '?prettyPrint=false' + query, {
         method: 'POST', headers,
-        ...(path === 'player' && String(this.coda.device.platform) === 'android' && { userAgent: androidAgent }),
+        ...((path === 'player' || web) && String(this.coda.device.platform) === 'android' && { userAgent: androidAgent }),
         json: { ...body, context: { client, ...(headers.Cookie && { user: {} }) } }
-      }, !write, deadline)
+      }, !write && !web, deadline)
       const status = statusCode(res.status)
       if (!status) this.fail('invalid-response')
       let data: Raw
@@ -348,8 +359,8 @@ export class Client {
     const { data, status } = result
     // A refusal may itself say LOGIN_REQUIRED. Preserve its verification
     // reason, but never deliver a guest success to a signed-in session.
-    const refusal = path === 'player' && str(data.playabilityStatus?.status) && data.playabilityStatus.status !== 'OK'
-    if (this.login && !timed && !refusal && signedIn(data) === false) {
+    const refusal = (path === 'player' || web) && str(data.playabilityStatus?.status) && data.playabilityStatus.status !== 'OK'
+    if (this.login && !timed && !refusal && (web ? signedIn(data) !== true : signedIn(data) === false)) {
       this.fail('auth-required', { status, reason: 'session-guest' })
     }
     if (rows(data.alerts).some(a => a.alertRenderer?.type === 'ERROR')) {
@@ -362,9 +373,9 @@ export class Client {
     return this.coda.codec.base64.encode(this.coda.crypto.randomBytes(12), { url: true })
   }
 
-  async report(url: string, cpn = this.playbackNonce()) {
+  async report(url: string, cpn = this.playbackNonce(), web = false) {
     this.requireUser()
     if (!/^https:\/\/(?:music|s)\.youtube\.com\/api\/stats\/playback\?[^\s#\\]+$/.test(url)) this.fail('unsupported')
-    await this.request(url, { headers: { Origin: origin }, query: { cpn, c: 'WEB_REMIX', ver: '2' } }, false)
+    await this.request(url, { headers: { Origin: web ? webOrigin : origin }, query: { cpn, c: web ? 'WEB' : 'WEB_REMIX', ver: '2' } }, false)
   }
 }

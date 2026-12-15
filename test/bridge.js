@@ -63,7 +63,13 @@ function asyncBridge(name, key, args) {
     const init = args[0]
     const body = init.url.startsWith('https://oauth2.googleapis.com/') ?
       Object.fromEntries(args[1].split('&').map(p => p.split('=').map(decodeURIComponent))) : JSON.parse(args[1] || '{}')
-    if (init.url.startsWith('https://native.googlevideo.com/')) throw Error('duplicate native prefix')
+    if (init.url.startsWith('https://native.googlevideo.com/')) {
+      if (!android || init.cookies || init.redirect !== 'manual' || init.headers.Range !== 'bytes=262144-266239' ||
+          Object.keys(init.headers).length !== 1 || init.userAgent !== 'Coda Android') throw Error('native range')
+      const headers = { 'content-range': 'bytes 262144-266239/1000000' }
+      Promise.resolve().then(() => turn('reply', [key, true, { status: 206, headers, body: 'A'.repeat(5462) + '==' }]))
+      return
+    }
     if (/^https:\/\/(test|edge)\.googlevideo\.com\/videoplayback\?/.test(init.url)) {
       if (init.url.startsWith('https://test.') && (init.url.includes('id=sample1') || init.url.includes('id=test&'))) {
         if (init.cookies || init.redirect !== 'manual' || init.headers.Range !== 'bytes=0-4095' ||
@@ -257,7 +263,7 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     let playbackError
     try { await invoke('playback.audio@1', 'getAudioSource', [track, 'higher']) } catch (e) { playbackError = e }
     if (playbackError?.code !== 'no-stream' || playbackError.details?.issue !== 923 ||
-        playbackError.details?.code !== (android && setup.pluginVersion.includes('-j.') ? -600 : 923) ||
+        playbackError.details?.code !== (android && setup.pluginVersion.includes('-rc.') ? -600 : 923) ||
         playbackError.details.structure?.cipher !== 1 || JSON.stringify(playbackError).includes('sensitive-signature')) {
       throw Error('lost playback diagnostic')
     }

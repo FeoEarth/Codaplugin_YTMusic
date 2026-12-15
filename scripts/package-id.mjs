@@ -18,10 +18,10 @@ export function packageId(bytes) {
   const { id, version, main } = JSON.parse(Buffer.from(files['plugin.json']).toString())
   assert.equal(id, 'youtube-music')
   assert.equal(main, 'index.js')
-  assert.match(version, /^\d+\.\d+\.\d+(?:-[fghij]\.[0-9a-f]{12})?$/)
+  assert.match(version, /^\d+\.\d+\.\d+(?:-(?:[fghij]|rc)\.[0-9a-f]{12})?$/)
   const entry = Buffer.from(files[main]).toString()
   const sourceCommit = entry.match(/^\/\/ Source: https:\/\/github\.com\/FeoEarth\/Codaplugin_YTMusic\/tree\/([a-f0-9]{40})$/m)?.[1]
-  const series = version.match(/-([fghij])\./)?.[1]
+  const series = version.match(/-([fghij]|rc)\./)?.[1]
   if (series) {
     assert.ok(sourceCommit && version.endsWith(sourceCommit.slice(0, 12)))
     assert.ok(entry.includes('"' + series.toUpperCase() + '-' + sourceCommit.slice(0, 12) + '"'))

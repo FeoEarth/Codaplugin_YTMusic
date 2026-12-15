@@ -73,6 +73,7 @@
   "player-track": "Cannot confirm the original audio track. Try another source.",
   "player-headers": "Playback requires request headers the host cannot send.",
   "player-guest-permission": "Coda blocked the player request. Check plugin network access to youtubei.googleapis.com.",
+  "player-web-permission": "Allow www.youtube.com in the plugin network settings to check video audio.",
   "player-music-permission": "Coda blocked the player request. Check plugin network access to music.youtube.com.",
   "channel-web-permission": "Coda blocked the channel request to www.youtube.com. Check the plugin version and network permissions.",
   "channel-web-permission-android": "Open Manage permissions → Advanced network settings. Enable www.youtube.com, save changes at the top and sign in again.",

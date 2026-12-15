@@ -14,14 +14,17 @@ export function formatOf(format?: string): Format {
 // Only fixed enums, counts and booleans cross the diagnostic boundary.
 // No player dictionaries, remote labels, identifiers, URLs or session values.
 export function route(api: Client, stage: Stage, shape: Shape, format: Format = 'none', issue = 0) {
-  const selection = stage === 'selection' || stage === 'options' || stage === 'rejected'
+  const selection = stage === 'selection' || stage === 'options' || stage === 'rejected' || stage === 'prepared'
   const keys = selection
-    ? ['matched', 'audioOnlyAllowed', 'authorized', 'audio', 'aac', 'opus', 'mp4', 'muxed', 'direct', 'adSlots',
-       'cipher', 'cipherHeld', 'cipherUnresolved', 'unpacked', 'normalizedFiles', 'drm', 'filled', 'instream', 'breaks', 'adHold', 'skippable', 'separateAd', 'needsAdPlayer',
-       'candidates', 'nativeAAC', 'pendingMP4', 'signatureConfigured', 'tiers', 'playable', 'restricted', 'estimated']
+    ? ['video', 'song', 'musicVideo', 'guest', 'free', 'premium', 'matched', 'audioOnlyAllowed', 'authorized', 'audio', 'aac', 'opus', 'mp4', 'muxed', 'direct', 'adSlots',
+       'cipher', 'cipherHeld', 'cipherUnresolved', 'unpacked', 'normalizedFiles', 'drm', 'filled', 'instream', 'breaks', 'scheduled', 'lookupOnly', 'adHold', 'skippable', 'separateAd', 'needsAdPlayer',
+       'candidates', 'eligible', 'nativeAAC', 'pendingMP4', 'signatureConfigured', 'tiers', 'playable', 'restricted', 'estimated']
     : ['tier', 'expanded']
   const fields: Shape = {}
-  for (const key of [...keys, 'normalizedN', 'mediaHttp', 'reads', 'redirects', 'native', 'fallback', 'renewed', 'cache', 'videoTrack']) {
+  if (selection) for (const key of Object.keys(shape)) {
+    if (/^reject9\d\d$/.test(key) && Number.isInteger(shape[key])) fields[key] = shape[key]
+  }
+  for (const key of [...keys, 'web', 'requested', 'tier', 'selected', 'lastHttp', 'lastIssue', 'downgrade', 'seekRange', 'normalizedN', 'mediaHttp', 'reads', 'redirects', 'native', 'fallback', 'renewed', 'cache', 'videoTrack']) {
     const value = shape[key]
     if (typeof value === 'boolean' || Number.isInteger(value)) fields[key] = value
   }
@@ -63,7 +66,8 @@ export function labelPath(s: Shape) {
   if (!build) return ''
   const n = (v: boolean | number) => Math.min(99, Number(v || 0))
   const tracks = s.streamingData ? ' A' + n(s.aac) + 'O' + n(s.opus) + 'M' + n(s.mp4) + 'V' + n(s.muxed) : ''
-  const outcome = s.needsAdPlayer ? ' G' + n(s.instream) + '/' + n(s.breaks) :
-    s.selected ? ' T' + s.selected + 'R' + n(s.reads) + (s.fallback ? 'F' : '') : ''
-  return build + tracks + (s.separateAd ? ' S' : '') + (s.normalizedN ? ' N' : '') + (s.redirects ? ' D' + n(s.redirects) : '') + outcome + ' · '
+  const outcome = s.needsAdPlayer ? ' G' + n(s.instream) + '/' + n(s.breaks) + ' H' + n(s.adHold) :
+    s.selected ? ' T' + s.selected + 'R' + n(s.reads) + (s.fallback ? 'F' : '') +
+      (s.seekRange ? ' K' : '') + ' Q' + n(s.tier) + (s.downgrade ? '↓' : '') : ''
+  return build + (s.web ? ' W' : '') + tracks + (s.separateAd ? ' S' : '') + (s.normalizedN ? ' N' : '') + (s.redirects ? ' D' + n(s.redirects) : '') + outcome + (s.mediaHttp ? ' HTTP ' + s.mediaHttp : '') + ' · '
 }

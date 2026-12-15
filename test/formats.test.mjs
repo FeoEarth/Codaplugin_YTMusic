@@ -211,3 +211,25 @@ test('preserve original track tags from a plain or wrapped address and reject co
     blocked(pick({ adaptiveFormats: [item] }), 930)
   }
 })
+
+test('equivalent audio descriptions retain signed file checks and tolerate optional metadata', () => {
+  const grant = { status: 'OK', audioOnlyPlayability: { audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED' } }
+  for (const track of [
+    { ...aac, mimeType: undefined, audioBitrate: 128000, bitrate: undefined },
+    { ...aac, itag: undefined, mimeType: undefined, mime_type: "audio/x-m4a; codecs = 'mp4a.40.2'" },
+    { ...aac, mimeType: 'AUDIO/MP4; rate=44100', codecs: 'mp4a.40.2', targetDurationSec: '0' }
+  ]) {
+    const plan = pick({ adaptive_formats: [track] }, { playabilityStatus: grant })
+    assert.equal(plan.choices[0].source.bitrate, 128000)
+    assert.equal(plan.choices[0].itag, 140)
+    assert.equal(plan.shape.audioOnlyAllowed, true)
+  }
+  blocked(pick({ formats: [aac] }, { playabilityStatus: { ...grant, audioOnlyAvailability: 'FEATURE_AVAILABILITY_DISABLED' } }), 917)
+  blocked(pick({ formats: [{ ...aac, content_protection: ['private'] }] }), 921)
+  blocked(pick({ formats: [{ ...aac, targetDurationSec: 'invalid' }] }), 925)
+  const lookup = { renderer: { adBreakServiceRenderer: { getAdBreakUrl: 'private', loggingDirectives: {} } } }
+  const ads = adPlacementRenderer => ({ adPlacements: [{ adPlacementRenderer }] })
+  assert.equal(pick({ formats: [aac] }, ads(lookup)).shape.lookupOnly, true)
+  blocked(pick({ formats: [aac] }, ads({ ...lookup, config: { adTimeOffset: {} } })), 920)
+  blocked(pick({ formats: [aac] }, { ...ads(lookup), adBreaks: [{}] }), 920)
+})

@@ -12,6 +12,15 @@ export function live(data: Raw) {
     !positive(video?.lengthSeconds) && !broadcast?.endTimestamp
 }
 
+export function audioGrant(status?: Raw) {
+  const wrapper = status?.audioOnlyPlayability
+  const renderer = wrapper?.audioOnlyPlayabilityRenderer
+  const grants = [renderer?.audioOnlyAvailability, wrapper?.audioOnlyAvailability, status?.audioOnlyAvailability]
+    .filter(value => value !== undefined)
+  if (!grants.length) return wrapper == null ? undefined : false
+  return grants.every(value => value === 'FEATURE_AVAILABILITY_ALLOWED')
+}
+
 // The Music renderer is optional. Only independent, signed audio from this
 // exact video can establish an implicit grant when the renderer is missing.
 export function playerContext(data: Raw, id: string) {
@@ -19,10 +28,11 @@ export function playerContext(data: Raw, id: string) {
   const grant = status?.audioOnlyPlayability?.audioOnlyPlayabilityRenderer
   const ads = advertising(data)
   const matched = video?.videoId === id
-  const audioOnlyAllowed = grant?.audioOnlyAvailability === 'FEATURE_AVAILABILITY_ALLOWED'
+  const permission = audioGrant(status)
+  const audioOnlyAllowed = permission === true
   const separateAd = ads.skippable && matched && audioOnlyAllowed && status?.status === 'OK'
   return {
-    matched, audioOnlyPlayabilityRenderer: !!grant, audioOnlyAllowed,
+    matched, audioOnlyPlayabilityRenderer: !!grant, audioOnlyAllowed, audioDenied: permission === false,
     liveStreamability: !!status?.liveStreamability, live: live(data),
     postLiveDvr: !!video?.isPostLiveDvr,
     ...ads, separateAd, needsAdPlayer: ads.needsAdPlayer && !separateAd

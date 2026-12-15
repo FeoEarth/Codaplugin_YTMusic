@@ -17,9 +17,9 @@ export function decode(code) {
     return { issue: (n - 632) % 16 < 8 ? 922 : 934, ...(n >= 648 && { separateAd: true }),
       mp4Candidate: !!(mask & 1), audioAllowed: !!(mask & 2), signatureConfigured: !!(mask & 4), phase: 'selection' }
   }
-  if (n >= 671 && n <= 686 && n % 10 >= 1 && n % 10 <= 6) {
-    return { issue: n < 680 ? 923 : 920, phase: 'ad-gate', audioAllowed: true, instream: true,
-      hold: ['placement', 'layout', 'no-skip', 'timing', 'identity', 'pairing'][n % 10 - 1] }
+  if (n >= 671 && n <= 689 && n % 10 >= 1) {
+    return { issue: n < 680 ? 923 : 920, phase: 'ad-gate', audioAllowed: true, instream: n % 10 <= 6,
+      hold: ['placement', 'layout', 'no-skip', 'timing', 'identity', 'pairing', 'scheduled', 'other-slot', 'configuration'][n % 10 - 1] }
   }
   if ((400 <= n && n < 560 || 700 <= n && n < 860) && n % 100 < 60 && n % 10 < 8) {
     return { issue: 936 + Math.floor(n % 100 / 10), ...(n < 600 && { normalizedN: true }),
@@ -27,7 +27,7 @@ export function decode(code) {
       format: ['unknown', 'aac', 'opus', 'mp4'][n % 10 % 4],
       fallback: n % 10 >= 4, phase: 'media' }
   }
-  if (code === 948 || 900 <= code && code <= 942) return { issue: code }
+  if (code === 948 || 900 <= code && code <= 943) return { issue: code }
 }
 
 // The Android text export omits JSON fields. Accept only the known
@@ -57,13 +57,22 @@ export function summarize(zip) {
   }
   if (!bytes || bytes.length > max) throw Error()
   const calls = []
+  // Match Media3 failures only within the same host trace. Other platforms
+  // and later retries can share a timestamp. Never print the trace itself.
+  const dispatched = new Set()
   for (const line of Buffer.from(bytes).toString().split(/\r?\n/)) {
     if (!line.trim()) continue
+    const trace = !compressed && /(?:^|\s)trace=([\w-]{1,128})(?:\s|$)/.exec(line)?.[1]
+    if (trace && dispatched.has(trace) && /\bERROR PLAYBACK player\.error value=2004(?:\s|$)/.test(line)) {
+      calls.push({ stage: 'HostOpen', playerError: 2004 })
+      continue
+    }
     const { plugin: p, elapsedMs } = compressed ? JSON.parse(line) : textRecord(line)
     if (p?.id !== 'youtube-music' || p.member !== 'playback.audio@1.getAudioSource' ||
         !['Transfer', 'QuickJS', 'Call'].includes(p.stage)) continue
+    if (trace && p.stage === 'Call' && / · 能力调用 · OK\s*$/.test(line)) dispatched.add(trace)
     const host = p.stage === 'Transfer' && typeof p.host === 'string' ? p.host : ''
-    const target = !host ? undefined : ['music.youtube.com', 'youtubei.googleapis.com'].includes(host)
+    const target = !host ? undefined : host === 'www.youtube.com' ? 'video-player' : ['music.youtube.com', 'youtubei.googleapis.com'].includes(host)
       ? 'player' : /(^|\.)googlevideo\.com$/i.test(host) ? 'cdn' : 'other'
     calls.push({ stage: p.stage, target, ms: Number.isInteger(elapsedMs) && elapsedMs >= 0 && elapsedMs <= 300000 ? elapsedMs : undefined,
       http: Number.isInteger(p.http) && p.http >= 100 && p.http < 600 ? p.http : undefined, result: decode(p.businessCode) })

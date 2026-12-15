@@ -21,10 +21,9 @@ export function indexedAAC(data: Raw) {
   // Keep this decision specific to a known standalone AAC-LC rendition.
   // Android's first native verification read is bytes 0..4095.
   return !!(init && index && size && init.start === 0 && index.start === init.end + 1 &&
-    index.end < 4096 && index.end + 1 < size &&
+    init.end < 4096 && index.end < 131072 && index.end + 1 < size &&
     (rate === 44100 || rate === 48000) && (channels === 1 || channels === 2) &&
     !data.width && !data.height && !data.qualityLabel && !data.captionTrack && !data.spatialAudioType &&
-    (data.audioQuality || data.audioBitrate) &&
     /^audio\/mp4\s*;\s*codecs\s*=\s*(?:"mp4a\.40\.2"|mp4a\.40\.2)$/i.test(data.mimeType))
 }
 

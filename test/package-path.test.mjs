@@ -13,8 +13,8 @@ import { skippableAds } from './ad-fixture.mjs'
 import { testEnvelope } from './envelope.mjs'
 import { fixture } from './mp4-fixture.mjs'
 
-const candidate = manifest.version.includes('-j.')
-const build = candidate ? 'J-' + manifest.version.split('.').at(-1) : 'local'
+const candidate = manifest.version.includes('-rc.')
+const build = candidate ? 'RC-' + manifest.version.split('.').at(-1) : 'local'
 const song = { id: 'abcdefghijk' }
 const allowed = { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: {
   audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
@@ -71,7 +71,7 @@ test('installed E digest identifies the exact old entry and its pre-CDN ad gate'
 test('entry build, ad decision, withheld signatures and branch code are consistent', async () => {
   const current = packageId(readFileSync(process.env.YTM_PACKAGE || 'dist/youtube-music.codaplugin'))
   assert.equal(current.version, manifest.version)
-  if (candidate) assert.ok(current.sourceCommit.startsWith(build.slice(2)) && manifest.name.endsWith(build))
+  if (candidate) assert.ok(current.sourceCommit.startsWith(build.slice(3)) && manifest.name.endsWith(build))
   assert.doesNotMatch(bundle().file(current.main), /ytopen|\.openExternal\(/)
   const data = response([wrap(opus), wrap(aac)], [wrap(mixed)], {
     adSlots: [{ adSlotRenderer: { fulfillmentContent: { fulfilledLayout: {
@@ -446,6 +446,13 @@ test('Android export decoder keeps just the permitted delivery evidence', () => 
   assert.deepEqual(actual[0], { stage: 'Transfer', target: 'cdn', ms: 31, http: 403, result: undefined })
   assert.deepEqual(actual[1].result, { issue: 937, phase: 'media', format: 'opus', fallback: false, separateAd: true })
   clean(actual)
+  const events = summarize(Buffer.from([text + '能力调用 · OK',
+    '1 ERROR PLAYBACK player.error value=2004 trace=other',
+    '2 ERROR PLAYBACK player.error value=2004 trace=private type=private'].join('\n')))
+  assert.equal(events.length, 2)
+  assert.deepEqual(events[1], { stage: 'HostOpen', playerError: 2004 })
+  assert.equal(decode(-677).hold, 'scheduled')
+  clean(events)
 })
 
 test('one distinct rendition of the same codec can recover a corrupt read, with no bitrate upgrade or retargeting', { skip }, async () => {

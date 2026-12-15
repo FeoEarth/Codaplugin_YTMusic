@@ -16,7 +16,7 @@ export const enum Issue {
   Codec = 927, UnsafeUrl = 928, Expiry = 929, AlternateTrack = 930,
   Headers = 931, GuestPermission = 932, MusicPermission = 933, AudioUnconfirmed = 934,
   InvalidEnvelope = 935, MediaPermission = 936, MediaDenied = 937, MediaTransport = 938,
-  MediaStatus = 939, MediaBytes = 940, VideoTrack = 941, Inspect = 942, MediaRedirect = 948
+  MediaStatus = 939, MediaBytes = 940, VideoTrack = 941, Inspect = 942, WebPermission = 943, MediaRedirect = 948
 }
 
 export function count(value: unknown) {
@@ -33,17 +33,25 @@ const protection = new Set(['licenseinfo', 'licenseinfos', 'licenseurl', 'drmfam
 // placeholders. Check only the streaming object and individual formats.
 export function licensed(f: Raw) {
   return Object.keys(f).some(key => {
-    if (!protection.has(key.toLowerCase())) return false
+    if (!protection.has(key.replace(/_/g, '').toLowerCase())) return false
     const value = f[key]
     if (typeof value === 'string') return !!value.trim() && value !== '0' && value !== 'false'
     return !!count(value)
   })
 }
 
+function segmented(value: unknown) {
+  return value != null && value !== 0 && value !== '0'
+}
+
+export function requiresPremium(f: Raw) {
+  return f.requiresPremium === true || f.isPremiumOnly === true
+}
+
 export function fileIssue(f: Raw) {
   if (licensed(f)) return Issue.License
   if (count(f.headers) || count(f.requiredHeaders)) return Issue.Headers
-  if (f.targetDurationSec || f.maxDvrDurationSec ||
+  if (segmented(f.targetDurationSec) || segmented(f.maxDvrDurationSec) ||
     ['FORMAT_STREAM_TYPE_OTF', 'FORMAT_STREAM_TYPE_HLS', 'FORMAT_STREAM_TYPE_DASH'].includes(f.type)) return Issue.Manifest
   if (f.type === 'FORMAT_STREAM_TYPE_SABR') return Issue.ServerAbr
 }
@@ -148,7 +156,7 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
   if (fields.has('itag') && (!itag || itag > 0x7fffffff || declared && itag !== declared)) return Issue.UnsafeUrl
   if (fields.has('clen') && (!size || f.contentLength != null && size !== metric(f.contentLength))) return Issue.UnsafeUrl
   const covered = fields.get('sparams')?.split(',')
-  const boundMedia = !!(f.itag && expires && boundFile(fields))
+  const boundMedia = !!(itag && expires && boundFile(fields))
   // Cross-check independently supplied player and signed file metadata.
   // An unsigned parameter alone must never supply the host's duration.
   const durationMs = boundMedia && signature && covered?.includes('dur') ? fileDuration(fields.get('dur')) : undefined
@@ -184,7 +192,7 @@ export function playerTTL(data: Raw) {
   let ready = false
   // Inspect only the wire URL here. Track parsing and the version-bound
   // signature operation run once, when the host consumes this response.
-  for (const f of [...rows(media.adaptiveFormats), ...rows(media.formats)]) {
+  for (const f of [...rows(media.adaptiveFormats ?? media.adaptive_formats), ...rows(media.formats)]) {
     if (!/^audio\//i.test(str(f.mimeType))) continue
     const result = address(f, media)
     if (typeof result === 'number') continue
