@@ -8,7 +8,7 @@ export const supportedPlayer = { id: '6a2b8527', signatureTimestamp: 20796 } as 
 // five-byte key identifier followed by a DER sequence of two integers.
 // Check framing and canonical encoding. The CDN authenticates the signature.
 function framed(value: string) {
-  if (!/^[\w-]{96,103}={0,2}$/.test(value) || value.length % 4) return false
+  if (!/^[\w-]{95,103}={0,2}$/.test(value) || value.length % 4) return false
   const bytes = base64url(value)
   if (!bytes || bytes[5] !== 0x30 || bytes[6] !== bytes.length - 7) return false
   let at = 7

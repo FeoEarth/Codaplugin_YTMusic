@@ -12,7 +12,9 @@
 
 [媒体读取](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/MediaRequests.kt)只允许 GET，重建请求并使用 `Coda Android` 标识。它不会接收插件的账号凭据、自定义标头或请求体。SDK 的 `AudioSource` 不提供可见页面、许可证、媒体完整性证明、分段读取回调或播放器错误回调。
 
-从候选 C 起，Android 预读使用 `net.fetch`，单独需要插件的 `*.googlevideo.com` 网络授权。已有「动态公网音频」播放设置和新增的插件授权各有用途。无需开启「所有公网域名」。预读指定 `Range: bytes=0-4095`，禁用共享 Cookie、自动重定向和自动重试。从候选 I 起，插件逐跳核验指向原音轨的媒体重定向，最多跟随 3 次，仍由宿主对每一跳授权。宿主控制传输层请求头，例如 `Accept-Encoding`。如果服务器忽略 Range，SDK 无法在收到响应头时终止读取。[Android PluginHttp](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginHttp.kt) 有 8 MiB 响应上限。插件限定每次预读请求最长 3.5 秒，不能保证网络消耗恰好等于 4 KiB。完整播放另由宿主请求。
+候选 J 允许[特定独立 AAC 由 Android 首读](NATIVE_PLAYBACK.md#j-如何决定由谁首读)。宿主保留原有的媒体权限、重定向、缓存和时长核验逻辑。SDK 没有传递已读前缀、向插件报告 `lx.verify.fail` 原因或请求同轨备用格式的接口。
+
+从候选 C 起，Android 插件预读使用 `net.fetch`，单独需要插件的 `*.googlevideo.com` 网络授权。已有「动态公网音频」播放设置和新增的插件授权各有用途。无需开启「所有公网域名」。预读指定 `Range: bytes=0-4095`，禁用共享 Cookie、自动重定向和自动重试。从候选 I 起，插件逐跳核验指向原音轨的媒体重定向，最多跟随 3 次，仍由宿主对每一跳授权。宿主控制传输层请求头，例如 `Accept-Encoding`。如果服务器忽略 Range，SDK 无法在收到响应头时终止读取。[Android PluginHttp](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginHttp.kt) 有 8 MiB 响应上限。插件限定每次预读请求最长 3.5 秒，不能保证网络消耗恰好等于 4 KiB。完整播放另由宿主请求。
 
 ### 域名声明与升级授权
 

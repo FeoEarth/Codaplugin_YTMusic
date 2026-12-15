@@ -1,4 +1,5 @@
 import { boundFile, mediaFields, mediaURL, signaturePattern } from './media-url'
+import { durationMatches, fileDuration } from './indexed-audio'
 import { envelope } from './envelope'
 import { mediaSignature, supportedPlayer } from './media-signature'
 import { normalizeMediaN } from './media-n'
@@ -49,7 +50,7 @@ export function fileIssue(f: Raw) {
 
 export type MediaContext = { addVersion: boolean, addNonce: boolean, normalizedN?: boolean }
 type Address = { context?: MediaContext, url: string, expires?: number, signed: boolean, signedAudio: boolean,
-  signedFile: boolean, boundMedia: boolean, unsignedN?: boolean, itag?: number, size?: number, unpacked?: boolean }
+  signedFile: boolean, boundMedia: boolean, boundIndex: boolean, durationMs?: number, unsignedN?: boolean, itag?: number, size?: number, unpacked?: boolean }
 
 function unpack(f: Raw, raw: unknown, permitted: boolean, signatureTimestamp?: number): Address | Issue {
   const form = envelope(raw)
@@ -101,7 +102,7 @@ function protocol(url: string, media: Raw) {
   if (url === media.hlsManifestUrl || url === media.dashManifestUrl) return Issue.Manifest
 }
 
-export function address(f: Raw, media: Raw, permitted = false, signatureTimestamp?: number): Address | Issue {
+export function address(f: Raw, media: Raw, permitted = false, signatureTimestamp?: number, nCache?: Map<string, string>): Address | Issue {
   const raw = typeof f.url === 'string' && protocol(f.url, media)
   if (raw) return raw
   const result = resolve(f, permitted, signatureTimestamp)
@@ -111,7 +112,7 @@ export function address(f: Raw, media: Raw, permitted = false, signatureTimestam
   // Both direct and wrapped files must have a signed identity. Either
   // signature can protect the n field. Never change a protected field.
   if (permitted && result.context && result.unsignedN && signatureTimestamp === supportedPlayer.signatureTimestamp) {
-    const url = normalizeMediaN(result.url)
+    const url = normalizeMediaN(result.url, nCache)
     if (url !== result.url) {
       return protocol(url, media) ?? { ...result, url, context: { ...result.context, normalizedN: true } }
     }
@@ -148,6 +149,17 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
   if (fields.has('clen') && (!size || f.contentLength != null && size !== metric(f.contentLength))) return Issue.UnsafeUrl
   const covered = fields.get('sparams')?.split(',')
   const boundMedia = !!(f.itag && expires && boundFile(fields))
+  // Cross-check independently supplied player and signed file metadata.
+  // An unsigned parameter alone must never supply the host's duration.
+  const durationMs = boundMedia && signature && covered?.includes('dur') ? fileDuration(fields.get('dur')) : undefined
+  const approximate = metric(f.approxDurationMs)
+  if (durationMs && approximate && !durationMatches(approximate, durationMs)) return Issue.Video
+  const modified = fields.get('lmt')
+  if (boundMedia && signature && covered?.includes('lmt') && modified && f.lastModified != null &&
+      String(f.lastModified) !== modified) return Issue.UnsafeUrl
+  const boundIndex = !!(durationMs && size && approximate && Math.abs(durationMs - approximate) <= 1 &&
+    covered?.includes('clen') && covered.includes('lmt') && modified && /^\d{1,16}$/.test(modified) &&
+    String(f.lastModified) === modified)
   // Add only missing playback context to a Music URL. Both signatures
   // can protect fields, even ones the service left empty or omitted.
   const local = fields.get('lsparams')?.split(',')
@@ -157,7 +169,7 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
   const context = fields.get('c') === 'WEB_REMIX' && signature && boundMedia
     ? { addVersion: !locked('cver'), addNonce: !locked('cpn') } : undefined
   const signedFile = !!(mime && signature && expires)
-  return { url, expires, itag, size, boundMedia, unsignedN, context, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
+  return { url, expires, itag, size, durationMs, boundIndex, boundMedia, unsignedN, context, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
     signed: !!signature, signedFile, signedAudio: signedFile && type.startsWith('audio/') }
 }
 

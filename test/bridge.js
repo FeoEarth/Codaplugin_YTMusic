@@ -63,6 +63,7 @@ function asyncBridge(name, key, args) {
     const init = args[0]
     const body = init.url.startsWith('https://oauth2.googleapis.com/') ?
       Object.fromEntries(args[1].split('&').map(p => p.split('=').map(decodeURIComponent))) : JSON.parse(args[1] || '{}')
+    if (init.url.startsWith('https://native.googlevideo.com/')) throw Error('duplicate native prefix')
     if (/^https:\/\/(test|edge)\.googlevideo\.com\/videoplayback\?/.test(init.url)) {
       if (init.url.startsWith('https://test.') && (init.url.includes('id=sample1') || init.url.includes('id=test&'))) {
         if (init.cookies || init.redirect !== 'manual' || init.headers.Range !== 'bytes=0-4095' ||
@@ -98,6 +99,16 @@ function asyncBridge(name, key, args) {
     }
     if (challenge && !prompts && init.url.includes('/player?')) {
       response = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } }
+    } else if (finiteVideo && init.url.includes('/player?') && body.videoId === 'e1234567890') {
+      const url = 'https://native.googlevideo.com/videoplayback?id=sample&expire=4102444800&mime=audio%2Fmp4' +
+        '&itag=140&sparams=id,itag,expire,mime,clen,dur,lmt&clen=1000000&dur=60.000&lmt=1780000000000000&c=WEB_REMIX&n=abcdefghijklmnopqr'
+      response = { playabilityStatus: { status: 'OK' }, videoDetails: { videoId: body.videoId, lengthSeconds: '60' },
+        streamingData: { adaptiveFormats: [{
+          signatureCipher: 'url=' + encodeURIComponent(url) + '&sp=sig&s=' + encodeURIComponent(sampleEnvelope.wire),
+          mimeType: 'audio/mp4; codecs="mp4a.40.2"', itag: 140, contentLength: '1000000', approxDurationMs: '60000',
+          initRange: { start: '0', end: '722' }, indexRange: { start: '723', end: '1102' }, lastModified: '1780000000000000',
+          audioSampleRate: '44100', audioChannels: 2, audioQuality: 'AUDIO_QUALITY_MEDIUM', bitrate: 128000
+        }] } }
     } else if (finiteVideo && init.url.includes('/player?') && /^d123456789[12]$/.test(body.videoId)) {
       const muxed = body.videoId.endsWith('2')
       const itag = muxed ? 18 : 140, mime = muxed ? 'video/mp4' : 'application/mp4'
@@ -246,7 +257,7 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     let playbackError
     try { await invoke('playback.audio@1', 'getAudioSource', [track, 'higher']) } catch (e) { playbackError = e }
     if (playbackError?.code !== 'no-stream' || playbackError.details?.issue !== 923 ||
-        playbackError.details?.code !== (android && setup.pluginVersion.includes('-i.') ? -600 : 923) ||
+        playbackError.details?.code !== (android && setup.pluginVersion.includes('-j.') ? -600 : 923) ||
         playbackError.details.structure?.cipher !== 1 || JSON.stringify(playbackError).includes('sensitive-signature')) {
       throw Error('lost playback diagnostic')
     }
@@ -256,6 +267,9 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     if (suggested[0] !== 'Test' || !catalog?.items?.length || opened) throw Error('search intercepted')
     blockedPlayer = false
     finiteVideo = true
+    const native = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'e1234567890', durationMs: 60000 }, 'higher'])
+    if (native.format !== 'm4a' || native.durationMs !== 60000 || native.size !== 1000000 ||
+        !native.url.startsWith('https://native.') || !native.url.includes('&n=f6FCi5s67ARMHK&sig=')) throw Error('native AAC')
     const single = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'd1234567891' }, 'higher'])
     if (!single.url.startsWith('https://edge.') || !single.url.endsWith('&redirect_counter=1') ||
         single.format !== 'm4a' || single.bitrate || single.size !== mediaSamples[0].size) throw Error('MP4 track')
@@ -293,6 +307,6 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     }
     if (opened) throw Error('unexpected external player')
     turn('deactivate', [])
-    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure + permission recovery') + ', playback restrictions, original audio, CDN redirect, MP4 track inspection' + (android ? ', same-track renewal' : ''))
+    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure + permission recovery') + ', playback restrictions, original audio, native AAC, CDN redirect, MP4 track inspection' + (android ? ', same-track renewal' : ''))
   })
   .catch(e => print('FAIL', e.code, e.message, e.stack))

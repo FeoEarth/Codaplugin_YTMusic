@@ -7,22 +7,23 @@ import { type Raw, str } from './tree'
 export const tiers: Quality[] = ['standard', 'higher', 'exhigh']
 type Track = {
   context?: MediaContext, expires?: number, trackId: string, language?: string, variant: string, itag?: number,
-  muxed: boolean, inspect: boolean, defaultTrack: boolean, drc: boolean,
+  muxed: boolean, inspect: boolean, defaultTrack: boolean, drc: boolean, voiceBoost: boolean, native?: boolean,
   quality: Quality, title: string, bitrate?: number, estimated: boolean,
   source?: AudioSource & { quality: Quality }, blocked?: Issue
 }
 export type Choice = Track & { source: AudioSource & { quality: Quality } }
 
 function analyze(f: Format, delivery: ReturnType<typeof address>, android: boolean, blocked: Issue | 0,
-  context: ReturnType<typeof playerContext>): Track | Issue {
-  const { codec, muxed, inspect, trackId, defaultTrack, drc, language, variant } = f
+  context: ReturnType<typeof playerContext>, seconds?: number): Track | Issue {
+  const { codec, muxed, inspect, trackId, defaultTrack, drc, voiceBoost, language, variant } = f
   if (blocked === Issue.AlternateTrack) return blocked
   if (!codec) return Issue.Codec
-  const { size, durationMs, tier, bitrate, estimated } = metrics(f)
+  const { size, durationMs: approximate, tier, bitrate, estimated } = metrics(f)
+  const durationMs = approximate ?? (typeof delivery !== 'number' ? delivery.durationMs : undefined)
   if (!tier) return Issue.Bitrate
   const title = (inspect ? 'AAC (MP4)' : codec) + (bitrate ? (estimated ? ' ≈' : ' ') + Math.round(bitrate / 1000) + ' kbps' : '')
   const itag = f.itag ?? (typeof delivery !== 'number' ? delivery.itag : undefined)
-  const track = { title, bitrate, quality: tier, drc, estimated, muxed, inspect, itag, trackId, defaultTrack, language, variant }
+  const track = { title, bitrate, quality: tier, drc, voiceBoost, estimated, muxed, inspect, itag, trackId, defaultTrack, language, variant }
   if (blocked) return { ...track, blocked }
   if (typeof delivery === 'number') return { ...track, blocked: delivery }
   if (codec === 'Opus' && !android) return { ...track, blocked: Issue.Codec }
@@ -33,7 +34,12 @@ function analyze(f: Format, delivery: ReturnType<typeof address>, android: boole
     ? context.audioOnlyAllowed && context.matched && delivery.signedFile && delivery.boundMedia
     : context.audioOnlyAllowed || context.matched && delivery.signedAudio
   if (!confirmed) return { ...track, blocked: Issue.AudioUnconfirmed }
-  return { ...track, context: delivery.context, expires: delivery.expires, source: { url: delivery.url, bitrate, title, quality: tier,
+  if (!approximate && seconds && durationMs && Math.abs(durationMs - seconds * 1000) > 2000) return { ...track, blocked: Issue.Video }
+  const native = !!(android && !inspect && !muxed && codec === 'AAC' && !voiceBoost && !drc && context.matched &&
+    seconds && durationMs && Math.abs(durationMs - seconds * 1000) <= 1000 && bitrate && !estimated &&
+    delivery.context && delivery.signedAudio && delivery.boundIndex &&
+    (!delivery.unsignedN || delivery.context.normalizedN) && [139, 140, 141].includes(itag ?? 0) && f.indexed)
+  return { ...track, native, context: delivery.context, expires: delivery.expires, source: { url: delivery.url, bitrate, title, quality: tier,
     format: inspect ? 'mp4' : codec === 'AAC' ? 'm4a' : 'opus', size: size ?? delivery.size, durationMs } }
 }
 
@@ -63,12 +69,15 @@ export function audio(data: Raw, android: boolean, id: string, signatureTimestam
   // A higher bitrate preview cannot represent the requested recording.
   // YouTube rounds the video duration; allow up to two seconds of padding.
   const seconds = metric(data.videoDetails?.lengthSeconds)
+  // Like YouTube.js, share a transform only within this player response.
+  // Each representation keeps its own URL, signature, expiry and rights.
+  const nCache = new Map<string, string>()
   const entries = files.map(f => {
     const duration = metric(f.raw.approxDurationMs)
     const mismatch = seconds && duration && Math.abs(duration - seconds * 1000) > 2000
     const issue = !sameTrack(f, primary) ? Issue.AlternateTrack : fileIssue(f.raw) || (mismatch ? Issue.Video : undefined)
     const permitted = !gate && !issue && !!f.codec && context.matched && (!f.inspect || context.audioOnlyAllowed)
-    return { f, issue, permitted, delivery: address(f.raw, media, permitted, signatureTimestamp) }
+    return { f, issue, permitted, delivery: address(f.raw, media, permitted, signatureTimestamp, nCache) }
   })
   const delivery = entries.map(e => e.delivery)
   const shape = {
@@ -99,7 +108,7 @@ export function audio(data: Raw, android: boolean, id: string, signatureTimestam
   const tracks: Track[] = []
   const failures = new Set<Issue>()
   for (const { f, issue, delivery } of entries) {
-    const result = analyze(f, delivery, android, gate || issue || 0, context)
+    const result = analyze(f, delivery, android, gate || issue || 0, context, seconds)
     if (typeof result === 'number') failures.add(result)
     else {
       if (result.blocked) failures.add(result.blocked)
@@ -112,7 +121,8 @@ export function audio(data: Raw, android: boolean, id: string, signatureTimestam
   const nativeAAC = (t: Track) => Number(android && t.source?.format === 'm4a' && !!t.source.size && !!t.source.durationMs)
   tracks.sort((a, b) => Number(!!b.source) - Number(!!a.source) ||
     Number(a.inspect) - Number(b.inspect) || Number(a.muxed) - Number(b.muxed) || Number(b.defaultTrack) - Number(a.defaultTrack) ||
-    Number(a.drc) - Number(b.drc) || nativeAAC(b) - nativeAAC(a) || (b.bitrate || 0) - (a.bitrate || 0))
+    Number(a.drc) - Number(b.drc) || Number(a.voiceBoost) - Number(b.voiceBoost) ||
+    Number(!!b.native) - Number(!!a.native) || nativeAAC(b) - nativeAAC(a) || (b.bitrate || 0) - (a.bitrate || 0))
   // Keep lower-priority files for a failed read, without advertising
   // a second quality based on a video container.
   const independent = tracks.some(t => !t.inspect && t.source)
@@ -124,6 +134,6 @@ export function audio(data: Raw, android: boolean, id: string, signatureTimestam
     Issue.ServerAbr, Issue.Manifest, Issue.UnsafeUrl, Issue.Expiry, Issue.AudioUnconfirmed, Issue.Codec,
     Issue.MissingUrl, Issue.Bitrate, Issue.AlternateTrack].find(n => failures.has(n)) || Issue.Formats
   return { best, playable, choices, reason, shape: { ...shape, authorized: context.matched && choices.length > 0, candidates: choices.length, tiers: best.length,
-    pendingMP4: choices.filter(t => t.inspect).length, playable: playable.filter(t => !t.inspect).length,
+    nativeAAC: choices.filter(t => t.native).length, pendingMP4: choices.filter(t => t.inspect).length, playable: playable.filter(t => !t.inspect).length,
     restricted: best.filter(t => t.blocked || t.inspect).length, estimated: best.filter(t => t.estimated).length } }
 }

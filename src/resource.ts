@@ -75,7 +75,7 @@ export function replacement(old: Resource, track: Choice, next: Resource): Choic
       next.plan !== 'unknown' && old.plan !== next.plan) return Issue.Login
   if (!track.itag) return Issue.Expiry
   const same = next.choices.find(t => t.itag === track.itag && t.trackId === track.trackId &&
-    t.language === track.language && t.variant === track.variant && t.drc === track.drc &&
+    t.language === track.language && t.variant === track.variant && t.drc === track.drc && t.voiceBoost === track.voiceBoost &&
     t.inspect === track.inspect && t.muxed === track.muxed && t.quality === track.quality &&
     t.source.format === track.source.format && t.source.size === track.source.size &&
     t.source.durationMs === track.source.durationMs)

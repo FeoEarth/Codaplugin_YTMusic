@@ -4,9 +4,10 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { test } from 'node:test'
+import { fragmentedAAC } from './fragmented-aac.mjs'
 import { host, reply } from './host.mjs'
 import { guest } from '../scripts/guest.mjs'
-import { fullMetadata, fullPlayback, mediaURL, rangeBytes, sourceFormat } from '../scripts/playback-proof.mjs'
+import { fullMetadata, fullPlayback, mediaURL, rangeBytes, readMediaRange, sourceFormat } from '../scripts/playback-proof.mjs'
 
 const id = 'abcdefghijk'
 const url = 'https://test.googlevideo.com/videoplayback?itag=140&mime=audio%2Fmp4&sig=test&expire=4102444800'
@@ -95,6 +96,7 @@ for (const format of ['m4a', 'fragmented', 'mp4', 'opus']) {
       rangeBytes(result, start, end, media.length)
       return result.media
     }
+    let consume = read
     let info = { ...meta, size: media.length, format }
     if (format !== 'mp4') {
       // Feed the very same generated object to the packaged resolver and
@@ -108,7 +110,7 @@ for (const format of ['m4a', 'fragmented', 'mp4', 'opus']) {
       const itag = opus ? 251 : 140
       const mediaUrl = 'https://test.googlevideo.com/videoplayback?expire=4102444800&id=test&itag=' + itag +
         '&mime=' + encodeURIComponent(mime) + '&sparams=id,expire,itag,mime&sig=test'
-      const item = { ...file, itag, contentLength: String(media.length), url: mediaUrl,
+      const item = format === 'fragmented' ? fragmentedAAC(media, '48000', 1) : { ...file, itag, contentLength: String(media.length), url: mediaUrl,
         mimeType: mime + '; codecs="' + (opus ? 'opus' : 'mp4a.40.2') + '"', audioQuality: 'AUDIO_QUALITY_MEDIUM' }
       const data = { ...player, playabilityStatus: { status: 'OK', audioOnlyPlayability: {
         audioOnlyPlayabilityRenderer: { audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED' }
@@ -128,18 +130,36 @@ for (const format of ['m4a', 'fragmented', 'mp4', 'opus']) {
           'Content-Range': 'bytes 0-' + end + '/' + media.length })
       }, { platform: 'android' })
       const prepared = await app.caps['playback.audio@1'].getAudioSource(song, 'higher')
-      assert.equal(prepared.url, target)
       assert.equal(prepared.format, opus ? 'opus' : 'm4a')
-      assert.equal(hops.length, 1)
-      assert.equal(sourceFormat(data, id, target), undefined)
-      assert.equal(sourceFormat(data, id, target, [{ ...hops[0], status: 403 }]), undefined)
-      assert.equal(sourceFormat(data, id, target, [{ ...hops[0], location: mediaUrl }]), undefined)
-      assert.equal(sourceFormat(data, id, target, [{ ...hops[0], from: target }]), undefined)
-      assert.ok(app.calls.slice(2).every(c => c.url === target))
+      if (format === 'fragmented') {
+        assert.equal(app.calls.length, 1)
+        assert.ok(prepared.url.startsWith(item.url + '&cver='))
+        const edge = prepared.url.replace('test.googlevideo', 'edge.googlevideo') + '&redirect_counter=1'
+        const get = async (url, start, end) => {
+          if (url === prepared.url) return { status: 302, location: edge }
+          assert.equal(url, edge)
+          return { status: 206, contentRange: 'bytes ' + start + '-' + end + '/' + media.length,
+            media: media.subarray(start, end + 1) }
+        }
+        const head = await readMediaRange(prepared.url, 0, 4095, 'verify', media.length, get)
+        assert.equal(head.media.toString('ascii', 4, 8), 'ftyp')
+        consume = async (start, end, phase) => {
+          calls.push([start, end])
+          return (await readMediaRange(prepared.url, start, end, phase, media.length, get)).media
+        }
+      } else {
+        assert.equal(prepared.url, target)
+        assert.equal(hops.length, 1)
+        assert.equal(sourceFormat(data, id, target), undefined)
+        assert.equal(sourceFormat(data, id, target, [{ ...hops[0], status: 403 }]), undefined)
+        assert.equal(sourceFormat(data, id, target, [{ ...hops[0], location: mediaUrl }]), undefined)
+        assert.equal(sourceFormat(data, id, target, [{ ...hops[0], from: target }]), undefined)
+        assert.ok(app.calls.slice(2).every(c => c.url === target))
+      }
       info = fullMetadata(song, data, prepared, media.length, hops)
       app.dispose()
     }
-    const { pcm, ranges } = await fullPlayback(info, read)
+    const { pcm, ranges } = await fullPlayback(info, consume)
     assert.ok(Math.abs(pcm.length / 2 - 60 * 48000) < 2048)
     assert.ok(ranges >= 4)
     assert.equal(calls.length, ranges + 1)

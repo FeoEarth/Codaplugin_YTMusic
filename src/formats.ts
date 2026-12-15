@@ -1,5 +1,6 @@
 import type { Quality } from '../sdk/coda'
 import { audioTags } from './audio-tags'
+import { indexedAAC } from './indexed-audio'
 import { type Raw, positive, rows, str } from './tree'
 
 export function metric(value: unknown) {
@@ -53,7 +54,13 @@ function codec(f: Raw, muxed: boolean, inspect: boolean) {
   if (type === 'audio/webm') return 'Opus'
 }
 
-function format(raw: Raw, muxed: boolean, inspect = muxed) {
+// If a processing flag is malformed, keep it out of the clean native path.
+function enhanced(flag: unknown, tag?: string) {
+  return flag != null && flag !== false || tag != null && tag !== '0'
+}
+
+function format(raw: Raw, kind: 'adaptive' | 'audio' | 'mp4' | 'muxed') {
+  const muxed = kind === 'muxed', inspect = muxed || kind === 'mp4'
   const track = raw.audioTrack, tags = audioTags(raw)
   const original = tags?.get('acont') === 'original'
   const variant = tags?.get('acont') || 'original'
@@ -63,7 +70,8 @@ function format(raw: Raw, muxed: boolean, inspect = muxed) {
     track.id != null && typeof track.id !== 'string' ||
     track.audioIsDefault != null && !defaultTrack && !notDefault)
   return { raw, muxed, inspect, codec: codec(raw, muxed, inspect), itag: metric(raw.itag), trackId: str(track?.id),
-    original, variant, defaultTrack, language: tags?.get('lang'), drc: raw.isDrc === true || tags?.get('drc') === '1',
+    original, variant, defaultTrack, language: tags?.get('lang'), indexed: kind === 'adaptive' && indexedAAC(raw),
+    drc: enhanced(raw.isDrc, tags?.get('drc')), voiceBoost: enhanced(raw.isVb, tags?.get('vb')),
     alternate: !tags || malformed || variant !== 'original' || !original && notDefault }
 }
 
@@ -87,14 +95,15 @@ export function formats(media?: Raw) {
   const all = [...adaptive, ...regular]
   const manifest = (f: Raw) => /^(?:audio|application)\/(?:[\w.-]*mpegurl|dash\+xml)(?:;|$)/i.test(str(f.mimeType))
   const manifests = all.filter(manifest).length
-  const audio = all.filter(f => /^audio\//i.test(str(f.mimeType)) && !manifest(f)).map(f => format(f, false))
+  const audio = all.flatMap((f, i) => /^audio\//i.test(str(f.mimeType)) && !manifest(f)
+    ? [format(f, i < adaptive.length ? 'adaptive' : 'audio')] : [])
   // A generic MP4 or a video MIME with a single AAC declaration is a
   // hypothesis. Only an actual audio-only initialization can confirm it.
   const mp4 = all.filter(f => /^(?:application|video)\/mp4\b/i.test(str(f.mimeType)))
-    .map(f => format(f, false, true)).filter(f => f.codec === 'AAC')
+    .map(f => format(f, 'mp4')).filter(f => f.codec === 'AAC')
   // Muxed files are progressive formats. Never promote video-only DASH entries.
   const muxed = regular.filter(f => /^video\/mp4\b/i.test(str(f.mimeType)))
-    .map(f => format(f, true)).filter(f => f.codec)
+    .map(f => format(f, 'muxed')).filter(f => f.codec)
   return { audio, mp4, muxed, adaptive, regular, all, manifests }
 }
 

@@ -12,6 +12,7 @@ export function bundle(variant = 'web') {
       : variant === 'legacyF' ? 'candidates/1.2.7-F-c00d5be7fb1d/youtube-music-1.2.7-F-c00d5be7fb1d.codaplugin'
       : variant === 'legacyG' ? 'candidates/1.2.7-G-43dff672d1eb/youtube-music-1.2.7-G-43dff672d1eb.codaplugin'
       : variant === 'legacyH' ? 'candidates/1.2.7-H-a1eceb73f72d/youtube-music-1.2.7-H-a1eceb73f72d.codaplugin'
+      : variant === 'legacyI' ? 'candidates/1.2.7-I-cccd8dc6380a/youtube-music-1.2.7-I-cccd8dc6380a.codaplugin'
       : variant === 'web' && process.env.YTM_PACKAGE || 'dist/' + filename
     const archive = unzipSync(readFileSync(path))
     const file = path => Buffer.from(archive[path]).toString()

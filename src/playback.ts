@@ -1,4 +1,5 @@
 import type { Capabilities, QualityOption } from '../sdk/coda'
+import { durationMatches } from './indexed-audio'
 import { mediaDelivery } from './media'
 import { replacement, resources, selectTier } from './resource'
 import { Issue } from './delivery'
@@ -121,6 +122,11 @@ async function readPlayer(api: Client, id: string, confirm?: () => Promise<boole
 export function playback(api: Client, verify?: Verification): Capabilities {
   let noticeAfter = 0, promptAfter = 0
   const describe = resources(api)
+  const android = String(api.coda.device.platform) === 'android'
+  // Expected duration comes from the caller, not the cached player. A
+  // mismatched catalog record must not poison another request for this ID.
+  const mismatch = (expected?: number, actual?: number) =>
+    android && expected != null && expected > 0 && actual != null && !durationMatches(expected, actual)
   async function available(id: string, confirm?: () => Promise<boolean>, deadline?: number) {
     const data = await readPlayer(api, id, confirm, deadline)
     api.check()
@@ -174,7 +180,7 @@ export function playback(api: Client, verify?: Verification): Capabilities {
         // Confirm a single pending MP4 if there is no independent audio.
         const pending = playable[playable.length - 1]
         let probeIssue: Issue | undefined
-        if (pending?.inspect && !media.previous(resource, pending)) {
+        if (pending?.inspect && !mismatch(song.durationMs, pending.source.durationMs) && !media.previous(resource, pending)) {
           const path = { ...shape }
           const result = await media.select(resource, pending, Date.now() + 4500, path)
           api.check()
@@ -186,6 +192,8 @@ export function playback(api: Client, verify?: Verification): Capabilities {
         const options = best.map(({ quality, title, blocked }) => {
           const choice = playable.find(t => t.quality === quality)
           const checked = choice && media.previous(resource, choice)
+          const duration = checked && !('issue' in checked) ? checked.source.durationMs : choice?.source.durationMs
+          if (mismatch(song.durationMs, duration)) return { quality, title, blocked: Issue.Video }
           if (!checked) return { quality, title, blocked: choice?.inspect ? (choice === pending && probeIssue || Issue.Inspect) : blocked }
           return 'issue' in checked ? { quality, title, blocked: checked.issue }
             : { quality, title: checked.source.title || title, blocked }
@@ -204,6 +212,7 @@ export function playback(api: Client, verify?: Verification): Capabilities {
         route(api, 'selection', path, typeof choice === 'number' ? 'none' : formatOf(choice.source.format),
           typeof choice === 'number' ? choice : 0)
         if (typeof choice === 'number') return unavailable(choice, path)
+        if (mismatch(song.durationMs, choice.source.durationMs)) return unavailable(Issue.Video, path)
         // Spend at most one media budget on the initial read, a possible
         // container fallback OR one same-track renewal. No client polling.
         const deadline = Date.now() + 6500
@@ -225,6 +234,7 @@ export function playback(api: Client, verify?: Verification): Capabilities {
           api.check()
         }
         if ('issue' in result) return unavailable(result.issue, { ...path, mediaHttp: result.http })
+        if (mismatch(song.durationMs, result.source.durationMs)) return unavailable(Issue.Video, path)
         const { tracking } = resource
         if (api.user && tracking) {
           reports.set(id, { url: tracking, cpn: result.cpn, until: Date.now() + 10 * 60 * 1000 })

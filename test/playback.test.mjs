@@ -602,7 +602,7 @@ function encodedMedia(...args) {
 }
 
 test('the selected player version restores the original service bytes only for bound, eligible audio', async () => {
-  for (const [r, s] of [[32, 31], [32, 32], [33, 32], [32, 33], [33, 33]]) {
+  for (const [r, s] of [[30, 30], [32, 31], [32, 32], [33, 32], [32, 33], [33, 33]]) {
     const { signature, url, track } = encodedMedia(r, s)
     const app = appFor(player([track]), 'android')
     assert.equal((await options(app))[0].restriction, undefined)

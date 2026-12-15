@@ -9,7 +9,7 @@ export function mediaURL(url: string) {
 export const signaturePattern = /^[a-zA-Z0-9_.~-]{1,1024}={0,2}$/
 export const redirectCodes = [301, 302, 303, 307, 308]
 const required = ['id', 'itag', 'mime', 'expire']
-const identity = [...required, 'source', 'clen', 'dur', 'lmt', 'xtags', 'lang', 'drc', 'acont', 'audio_track_id']
+const identity = [...required, 'source', 'clen', 'dur', 'lmt', 'xtags', 'lang', 'drc', 'vb', 'acont', 'audio_track_id']
 const keys = new Set([...identity, 's', 'sig', 'signature', 'live', 'sparams', 'lsparams', 'lsig',
   'c', 'cpn', 'cver', 'n', 'sabr', 'ump', 'sq', 'range', 'otf'])
 

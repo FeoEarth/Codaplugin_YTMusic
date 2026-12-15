@@ -25,17 +25,20 @@ function decode(text: string, alphabet: string, offsets: number[]) {
 
 // Only called after checking the owner, player version, signature coverage
 // and uniqueness of the query keys. Never reserialize a signed query.
-export function normalizeMediaN(url: string) {
+export function normalizeMediaN(url: string, cache?: Map<string, string>) {
   const start = url.indexOf('?') + 1
   const query = url.slice(start)
   const match = /(?:^|&)n=([\w-]{17,20})(?=&|$)/.exec(query)
   if (!match) return url
   const input = match[1]
+  const end = start + match.index + match[0].length
+  const cached = cache?.get(input)
+  if (cached) return url.slice(0, end - input.length) + cached + url.slice(end)
   const [first, order] = layouts[input.length]
   const rotated = input.slice(first + 1) + input.slice(0, first + 1)
   const a = decode(rotated.split('').reverse().join(''), digitsFirst, [31, 22, 32, 63])
   const b = decode(a, lettersFirst, [48, 46, 13, 30, 49, 3])
   const value = order.map(i => b[i]).join('')
-  const end = start + match.index + match[0].length
+  cache?.set(input, value)
   return url.slice(0, end - input.length) + value + url.slice(end)
 }

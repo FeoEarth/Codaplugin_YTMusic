@@ -2,7 +2,7 @@ import { base64url } from './base64'
 import { envelope } from './envelope'
 import type { Raw } from './tree'
 
-// FormatXTags is a short protobuf list of string pairs. Read only the three
+// FormatXTags is a short protobuf list of string pairs. Read only the four
 // fields used for audio selection. Never surface tag data in diagnostics.
 function parse(raw: unknown) {
   const tags = new Map<string, string>()
@@ -16,7 +16,7 @@ function parse(raw: unknown) {
       const cut = field.indexOf('=')
       if (cut <= 0) return
       const name = field.slice(0, cut)
-      if (!['acont', 'lang', 'drc'].includes(name)) continue
+      if (!['acont', 'lang', 'drc', 'vb'].includes(name)) continue
       if (tags.has(name) || cut === field.length - 1) return
       tags.set(name, field.slice(cut + 1))
     }
@@ -50,7 +50,7 @@ function parse(raw: unknown) {
       else return
       at = next
     }
-    if (key === 'acont' || key === 'lang' || key === 'drc') {
+    if (key === 'acont' || key === 'lang' || key === 'drc' || key === 'vb') {
       if (!text || tags.has(key)) return
       tags.set(key, text)
     }

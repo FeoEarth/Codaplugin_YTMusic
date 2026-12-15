@@ -18,10 +18,10 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
   const keys = selection
     ? ['matched', 'audioOnlyAllowed', 'authorized', 'audio', 'aac', 'opus', 'mp4', 'muxed', 'direct', 'adSlots',
        'cipher', 'cipherHeld', 'cipherUnresolved', 'unpacked', 'normalizedFiles', 'drm', 'filled', 'instream', 'breaks', 'adHold', 'skippable', 'separateAd', 'needsAdPlayer',
-       'candidates', 'pendingMP4', 'signatureConfigured', 'tiers', 'playable', 'restricted', 'estimated']
+       'candidates', 'nativeAAC', 'pendingMP4', 'signatureConfigured', 'tiers', 'playable', 'restricted', 'estimated']
     : ['tier', 'expanded']
   const fields: Shape = {}
-  for (const key of [...keys, 'normalizedN', 'mediaHttp', 'reads', 'redirects', 'fallback', 'renewed', 'cache', 'videoTrack']) {
+  for (const key of [...keys, 'normalizedN', 'mediaHttp', 'reads', 'redirects', 'native', 'fallback', 'renewed', 'cache', 'videoTrack']) {
     const value = shape[key]
     if (typeof value === 'boolean' || Number.isInteger(value)) fields[key] = value
   }
@@ -30,7 +30,7 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
     if (shape.hlsManifestUrl) fields.hls = true
     if (shape.dashManifestUrl) fields.dash = true
   }
-  const transport = shape.reads ? 'range' : shape.cache ? 'cache' : stage === 'prepared' ? 'native' : 'none'
+  const transport = shape.native ? 'native' : shape.reads ? 'range' : shape.cache ? 'cache' : stage === 'prepared' ? 'native' : 'none'
   try { api.coda.log.warn('YTM route', build || 'local', stage, format, transport, issue, JSON.stringify(fields)) }
   catch { /* Diagnostics must not interrupt playback. */ }
 }

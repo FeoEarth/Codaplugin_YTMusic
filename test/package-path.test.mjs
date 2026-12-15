@@ -13,8 +13,8 @@ import { skippableAds } from './ad-fixture.mjs'
 import { testEnvelope } from './envelope.mjs'
 import { fixture } from './mp4-fixture.mjs'
 
-const candidate = manifest.version.includes('-i.')
-const build = candidate ? 'I-' + manifest.version.split('.').at(-1) : 'local'
+const candidate = manifest.version.includes('-j.')
+const build = candidate ? 'J-' + manifest.version.split('.').at(-1) : 'local'
 const song = { id: 'abcdefghijk' }
 const allowed = { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: {
   audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
@@ -462,7 +462,7 @@ test('one distinct rendition of the same codec can recover a corrupt read, with 
   clean(app.logs)
 })
 
-test('H stops at Android redirect authorization, I preserves the selected AAC or Opus under the same 302', async () => {
+test('H stops at Android redirect authorization, the checked path preserves the selected AAC or Opus under the same 302', async () => {
   for (const [file, format, oldCode] of [[aac, 'm4a', -521], [opus, 'opus', -522]]) {
     const track = { ...file, url: file.url.replace('&sig=', '&c=WEB_REMIX&n=abcdefghijklmnopqr&sig=') }
     const data = response([wrappedTrack(track)], [mixed], skippableAds())

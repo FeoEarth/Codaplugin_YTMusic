@@ -75,6 +75,25 @@ export function sourceFormat(player, id, url, hops = []) {
   }
 }
 
+// A new host read starts at the exact URL returned by the plugin.
+// Recheck every Location before repeating that same public GET range.
+export async function readMediaRange(url, start, end, phase, size, request) {
+  if (!mediaURL(url)) throw new ProofError('Invalid media URL')
+  const visited = new Set([url])
+  let target = url
+  for (;;) {
+    const response = await request(target, start, end, phase, size)
+    if (!redirectCodes.includes(response.status)) {
+      const total = rangeBytes(response, start, end, size)
+      return { ...response, total }
+    }
+    const next = redirectTarget(url, target, response.location)
+    if (!next || visited.has(next) || visited.size >= 4) throw new ProofError('Unconfirmed media redirect')
+    visited.add(next)
+    target = next
+  }
+}
+
 export function rangeBytes({ status, contentRange, media }, start, end, size) {
   const match = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(contentRange)
   const total = Number(match?.[3])

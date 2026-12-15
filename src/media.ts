@@ -173,6 +173,17 @@ export function mediaDelivery(api: Client) {
     const version = api.playerConfig(data).clientVersion
     const current = prepare(choice, nonce, version)
     if (!choice.inspect && String(api.coda.device.platform) !== 'android') return current
+    // A complete independent AAC file has one native owner. The host
+    // rechecks permissions, redirects, duration and media on its own.
+    // Do not consume the same Range in the JS bridge before handing it off.
+    if (choice.native) {
+      api.check()
+      const until = Math.min(Date.now() + 10_000, expiresAt(resource, choice) - 60_000)
+      if (until <= Date.now()) return stale
+      path.native = true
+      checks.items.set(choice, { result: current, until, path: { native: true } })
+      return current
+    }
     const entry: Entry = { until: Date.now() + 400 }
     checks.items.set(choice, entry)
     try {
@@ -185,7 +196,7 @@ export function mediaDelivery(api: Client) {
           [200, 206].includes(result.http) && deadline - Date.now() > 350) {
         if (checks.denial && checks.denial.until > Date.now()) break
         const eligible = choices.filter(t => t.quality === choice.quality && t.trackId === choice.trackId &&
-          t.language === choice.language && t.variant === choice.variant && t.drc === choice.drc &&
+          t.language === choice.language && t.variant === choice.variant && t.drc === choice.drc && t.voiceBoost === choice.voiceBoost &&
           t.source.url !== choice.source.url && t.source.url !== used.source.url &&
           expiresAt(resource, t) > Date.now() + 60_000)
         const independent = used === choice && (eligible.find(t => !t.inspect && t.source.format !== choice.source.format) ??

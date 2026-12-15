@@ -5,7 +5,7 @@ import { normalizeMediaN } from '../src/media-n.ts'
 import { execFile, spawnSync } from 'node:child_process'
 import { host, reply, manifest } from '../test/host.mjs'
 import { guest } from './guest.mjs'
-import { fullMetadata, fullPlayback, mediaURL, ProofError, rangeBytes, sourceFormat } from './playback-proof.mjs'
+import { fullMetadata, fullPlayback, mediaURL, ProofError, rangeBytes, readMediaRange, sourceFormat } from './playback-proof.mjs'
 
 const render = process.argv.includes('--play')
 const full = process.argv.includes('--full')
@@ -30,12 +30,12 @@ function stop() {
   throw Object.assign(Error('Media transport'), { code: 'network' })
 }
 
-async function range(url, start, end, phase, size) {
+async function request(url, start, end, phase, size) {
   if (stopped || !mediaURL(url) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
       start < 0 || end < start || end >= 64 * 1024 * 1024) stop()
   const limit = end - start + 1
   const seconds = phase === 'prefix' ? 3.5 : phase === 'full' ? 90 : 12
-  const agent = platform === 'android' ? ['--user-agent', 'Coda Android'] : []
+  const agent = platform === 'android' ? ['--user-agent', 'Coda Android', '-H', 'Accept-Encoding: identity'] : []
   attempts++
   const { out, code } = await new Promise(resolve => {
     const proc = execFile('curl', ['-q', '-s', '--globoff', '--config', '-', '--proto', '=https', ...agent,
@@ -52,7 +52,7 @@ async function range(url, start, end, phase, size) {
   const connect = Number(codes?.[1] || 0), status = Number(codes?.[2] || 0)
   console.log('  CDN', phase, 'CONNECT', connect, 'HTTP', status, 'curl', code)
   if (!codes || !status || connect && connect !== 200) stop()
-  if (!code && phase === 'prefix' && redirectCodes.includes(status)) {
+  if (!code && redirectCodes.includes(status)) {
     return { status, location: out.subarray(split + 1).toString() }
   }
   if (status !== 206) {
@@ -63,14 +63,33 @@ async function range(url, start, end, phase, size) {
   }
   if (code) stop()
   const result = { status, media: out.subarray(0, at), contentRange: codes[3] }
-  try { result.total = rangeBytes(result, start, end, size) } catch { stop() }
-  if (!start && prefix && !result.media.subarray(0, prefix.media.length).equals(prefix.media)) stop()
+  if (phase === 'prefix') {
+    try { result.total = rangeBytes(result, start, end, size) } catch { stop() }
+  }
+  // The optional MP4 inspection can be longer than the next host read.
+  if (prefix && start < prefix.media.length) {
+    const overlap = Math.min(prefix.media.length - start, result.media.length)
+    if (!result.media.subarray(0, overlap).equals(prefix.media.subarray(start, start + overlap))) stop()
+  }
+  return result
+}
+
+async function range(url, start, end, phase, size) {
+  const result = await readMediaRange(url, start, end, phase, size, request)
   reads++
   return result
 }
 
 const stdio = ['pipe', 'pipe', 'ignore']
 async function check(track, song) {
+  if (platform === 'android') {
+    // This anonymous transport models the host's first bounded read.
+    // It cannot establish that Android MediaExtractor accepts the object.
+    const head = await range(track.url, 0, 4095, 'verify', prefix?.total ?? track.size)
+    if (track.format === 'm4a' ? head.media.toString('ascii', 4, 8) !== 'ftyp' :
+      head.media.length < 4 || head.media.readUInt32BE(0) !== 0x1a45dfa3) throw new ProofError('Wrong container')
+    prefix ??= head
+  }
   if (full) {
     const size = prefix?.total ?? track.size ?? (await range(track.url, 0, 4095, 'size')).total
     const meta = fullMetadata(song, player, track, size, hops)
@@ -107,13 +126,14 @@ const app = host(async call => {
     const fields = new URL(call.url).searchParams
     console.log('  Music', fields.get('c') === 'WEB_REMIX', 'client version', fields.has('cver'), 'playback nonce', fields.has('cpn'))
     if (!expanded) prefix = undefined
-    const answer = await range(call.url, 0, expanded ? 131071 : 4095, 'prefix', prefix?.total)
+    const answer = await request(call.url, 0, expanded ? 131071 : 4095, 'prefix', prefix?.total)
     if (redirectCodes.includes(answer.status)) {
       if (!answer.location || hops.length >= 3) stop()
       hops.push({ from: call.url, status: answer.status, location: answer.location })
       return reply('', answer.status, { Location: answer.location })
     }
     prefix = answer
+    if (answer.status === 206) reads++
     return reply(prefix.media, prefix.status, { 'Content-Range': prefix.contentRange })
   }
   if (!['search', 'music/get_queue', 'player'].includes(call.path)) stop()
@@ -157,9 +177,14 @@ try {
       const track = await audio.getAudioSource(song, 'exhigh')
       const original = sourceFormat(player, selected, track.url, hops)
       if (!original || !['m4a', 'opus'].includes(track.format)) throw Error()
-      if (platform === 'android' || prefix) {
-        if (!prefix || app.calls.at(-1)?.url !== track.url) throw Error()
+      if (prefix) {
+        if (app.calls.at(-1)?.url !== track.url || prefix.status !== 206) throw Error()
         verified++
+      } else if (platform === 'android') {
+        const prepared = app.logs.findLast(row => row[0] === 'YTM route' && row[2] === 'prepared')
+        if (!prepared || prepared[4] !== 'native' || JSON.parse(prepared[6]).native !== true ||
+            track.format !== 'm4a' || !track.size || !track.durationMs || hops.length) throw Error()
+        console.log('  Android native AAC, no plugin prefix')
       }
       resolved++
       const options = await audio.qualityOptions(song)
