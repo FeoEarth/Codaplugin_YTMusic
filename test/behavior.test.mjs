@@ -188,7 +188,7 @@ test('serve only direct authorized audio with actual quality and codec support',
     { url: 'https://a.googlevideo.com/videoplayback?expire=10' }, { url: 'http://a.googlevideo.com/videoplayback?x=9' }]) {
     await assert.rejects(source(host(() => reply(player([audio(128000, extra)])))), code('no-stream'))
   }
-  await assert.rejects(source(host(() => reply(player(formats, { adSlots: [{}] })))), code('no-stream'))
+  assert.equal((await source(host(() => reply(player(formats, { adSlots: [{}] }))))).bitrate, 130000)
 })
 
 test('do not fall back to a different player identity on access restrictions', async () => {
@@ -263,7 +263,7 @@ test('platform matching retains artist, album and duration from alternate song l
   assert.equal(items[1].durationMs, 221000)
   assert.equal(items[2].artists, '')
   assert.equal(items[2].durationMs, undefined)
-  await assert.rejects(capability.getAudioSource(items[0], 'higher'), e => e.code === 'no-stream' && e.details.code === 923)
+  await assert.rejects(capability.getAudioSource(items[0], 'higher'), e => e.code === 'no-stream' && e.details.code === 922)
   assert.equal(app.calls[1].json.videoId, song.id)
   assert.equal(app.calls.length, 2)
 })

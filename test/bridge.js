@@ -154,7 +154,7 @@ function asyncBridge(name, key, args) {
         response.playabilityStatus.audioOnlyPlayability = { audioOnlyPlayabilityRenderer: {
           audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
         } }
-        Object.assign(response, pairedSlots)
+        Object.assign(response, previewSlots)
       }
     } else if (blockedPlayer && init.url.includes('/player?')) {
       response = { playabilityStatus: { status: 'OK' }, adSlots: [{}], streamingData: { adaptiveFormats: [
@@ -259,11 +259,11 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     blockedPlayer = true
     const track = { id: 'abcdefghijk' }
     const choices = await invoke('playback.audio@1', 'qualityOptions', [track])
-    if (choices.length !== 1 || !choices[0].restriction?.startsWith('[923] ')) throw Error('audio restriction')
+    if (choices.length !== 1 || !choices[0].restriction?.startsWith('[922] ')) throw Error('audio restriction')
     let playbackError
     try { await invoke('playback.audio@1', 'getAudioSource', [track, 'higher']) } catch (e) { playbackError = e }
-    if (playbackError?.code !== 'no-stream' || playbackError.details?.issue !== 923 ||
-        playbackError.details?.code !== (android && setup.pluginVersion.includes('-rc.') ? -600 : 923) ||
+    if (playbackError?.code !== 'no-stream' || playbackError.details?.issue !== 922 ||
+        playbackError.details?.code !== (android && setup.pluginVersion.includes('-rc.') ? -636 : 922) ||
         playbackError.details.structure?.cipher !== 1 || JSON.stringify(playbackError).includes('sensitive-signature')) {
       throw Error('lost playback diagnostic')
     }

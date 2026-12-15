@@ -54,14 +54,14 @@ test('renew an expired link once under the same content, account, track and qual
   assert.doesNotMatch(JSON.stringify(app.logs), /private|videoplayback|https?:|cookie/i)
 })
 
-test('a refreshed response cannot switch media, account, language, duration or advert obligations', async () => {
+test('a refreshed response cannot switch media, account, language, duration or the original recording', async () => {
   for (const [change, code] of [
     [d => { d.videoDetails.videoId = 'abcdefghij0' }, 902],
     [d => { delete d.videoDetails.videoId }, 934],
     [d => { d.videoDetails.musicVideoType = 'MUSIC_VIDEO_TYPE_ATV' }, 902],
     [d => { d.responseContext.mainAppWebResponseContext.isPremium = true }, 910],
     [d => { d.responseContext.mainAppWebResponseContext.datasyncId = 'private-replacement' }, 910],
-    [d => { d.adSlots = [{}] }, 920],
+    [d => { d.streamingData.isAd = true }, 902],
     [d => { d.streamingData.drmParams = 'private' }, 921],
     [d => { d.playabilityStatus.status = 'LOGIN_REQUIRED' }, 910],
     [d => { d.streamingData.adaptiveFormats = [audio(1)] }, 929],

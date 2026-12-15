@@ -221,7 +221,7 @@ try {
       const s = e.details?.structure
       console.log('  limited', Number(e.details?.issue || e.details?.code) || 0, 'export', Number(e.details?.code) || 0)
       if (s) console.log('  AAC/Opus/MP4/mixed', s.aac, s.opus, s.mp4, s.muxed,
-        'in-stream/breaks', s.instream, s.breaks, 'hold', s.adHold, 'separate audio', s.separateAd === true, 'normalized n', !!s.normalizedN,
+        'in-stream/breaks', s.instream, s.breaks, 'preview overlays', s.previews, 'separate audio', s.separateAd === true, 'normalized n', !!s.normalizedN,
         'signatures held/unresolved/unpacked', s.cipherHeld, s.cipherUnresolved, s.unpacked)
       if (e.code === 'verification-required') {
         console.log('  verification notice', app.logs.some(row => row[0].startsWith('[913]')))

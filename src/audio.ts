@@ -55,12 +55,11 @@ export function audio(data: Raw, android: boolean, id: string, signatureTimestam
   const requiredHeaders = count(media?.requiredHeaders)
   let gate: Issue | 0 = 0
   if (data.playabilityStatus?.status !== 'OK') gate = Issue.Unplayable
-  else if (data.videoDetails?.videoId && !context.matched) gate = Issue.Video
+  else if (context.adConflict || data.videoDetails?.videoId && !context.matched) gate = Issue.Video
   else if (context.audioDenied) gate = Issue.AudioOnly
   else if (context.live) gate = Issue.Live
   else if ((media && licensed(media)) || (main.length && main.every(f => licensed(f.raw)))) gate = Issue.License
   else if (!premium && media && requiresPremium(media)) gate = Issue.Membership
-  else if (context.needsAdPlayer) gate = Issue.Ads
   else if (!media || typeof media !== 'object' || Array.isArray(media)) gate = Issue.StreamingData
   else if (requiredHeaders || count(media.headers)) gate = Issue.Headers
   else if (media.expiresInSeconds != null && (metric(media.expiresInSeconds) ?? 0) <= 60) gate = Issue.Expiry
@@ -97,8 +96,6 @@ export function audio(data: Raw, android: boolean, id: string, signatureTimestam
     serverAbrStreamingUrl: !!media?.serverAbrStreamingUrl,
     hlsManifestUrl: !!media?.hlsManifestUrl, dashManifestUrl: !!media?.dashManifestUrl
   }
-  const eligible = entries.filter(e => !e.issue && e.f.codec && (android || e.f.codec !== 'Opus'))
-  if (gate === Issue.Ads && eligible.length && eligible.every(e => e.delivery === Issue.Cipher)) gate = Issue.AdsAndCipher
   if (!gate && delivery.every(d => d === Issue.MissingUrl)) {
     if (shape.serverAbrStreamingUrl) gate = Issue.ServerAbr
     else if (manifests || shape.dashManifestUrl || shape.hlsManifestUrl) gate = Issue.Manifest

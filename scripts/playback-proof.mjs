@@ -41,7 +41,7 @@ export function sourceFormat(player, id, url, hops = []) {
     url = original
   }
   if (!mediaURL(url) || !/^[\w-]{11}$/.test(id) || player?.videoDetails?.videoId !== id ||
-      player.playabilityStatus?.status !== 'OK') return
+      player.playabilityStatus?.status !== 'OK' || player.videoDetails.isAd === true || player.streamingData?.isAd === true) return
   const grant = player.playabilityStatus.audioOnlyPlayability
   if (grant != null && grant.audioOnlyPlayabilityRenderer?.audioOnlyAvailability !== 'FEATURE_AVAILABILITY_ALLOWED') return
   const media = player.streamingData
@@ -51,6 +51,7 @@ export function sourceFormat(player, id, url, hops = []) {
   if (!grant && (!(fields.get('sig') || fields.get('signature')) ||
       !(Number(fields.get('expire')) * 1000 > Date.now()) || !fields.get('mime')?.startsWith('audio/'))) return
   for (const f of [...(media?.adaptiveFormats || []), ...(media?.formats || [])]) {
+    if (f.isAd === true || f.isAdFormat === true) continue
     const form = new URLSearchParams(f.signatureCipher || f.signature_cipher || f.cipher || '')
     let base = f.url || form.get('url')
     if (!mediaURL(base)) continue

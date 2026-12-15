@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { host, prefix, reply } from './host.mjs'
-import { skippableAds } from './ad-fixture.mjs'
+import { previewAds } from './ad-fixture.mjs'
 import { testEnvelope } from './envelope.mjs'
 
 const song = { id: 'abcdefghijk' }
@@ -77,11 +77,11 @@ test('ten source calls and four quality queries for a blocked track share data b
   })
   const app = appFor(data, 'android')
   await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private-1', sid: 'private-2' })
-  for (let i = 0; i < 10; i++) await denied(app, 923)
+  for (let i = 0; i < 10; i++) await denied(app, 922)
   for (let i = 0; i < 4; i++) {
     const tiers = await options(app)
     assert.equal(tiers.length, 2)
-    assert.ok(tiers.every(x => x.restriction.startsWith('[923] ') && !x.url))
+    assert.ok(tiers.every(x => x.restriction.startsWith('[922] ') && !x.url))
     safe(app, tiers)
   }
   const shape = JSON.parse(app.logs.find(row => row[0] === 'YTM route' && row[2] === 'rejected')[6])
@@ -106,7 +106,7 @@ test('protected or unusable formats have separate fail-closed diagnostics and ne
     await denied(app, code)
     assert.equal(app.calls.length, 1)
   }
-  for (const [extra, code] of [[{ adSlots: [{}] }, 920], [{ adPlacements: [{}] }, 920], [{ playerAds: [{}] }, 920],
+  for (const [extra, code] of [
     [{ streamingData: { adaptiveFormats: [aac()], licenseInfos: [{}] } }, 921],
     [{ streamingData: { adaptiveFormats: [aac()], expiresInSeconds: '10' } }, 929]]) {
     const app = appFor(player([aac()], extra))
@@ -184,8 +184,8 @@ test('only usable per-format metadata can estimate a missing rate, without chang
   const normal = await source(appFor(player([{ ...sized, bitrate: 99000, averageBitrate: '96000' }])))
   assert.equal(normal.title, 'AAC 96 kbps')
   const limited = appFor(player([{ ...sized, ...signed, bitrate: undefined }], { adSlots: [{}] }))
-  assert.match((await options(limited))[0].restriction, /^\[923\]/)
-  await denied(limited, 923)
+  assert.match((await options(limited))[0].restriction, /^\[922\]/)
+  await denied(limited, 922)
   const shape = JSON.parse(limited.logs.find(row => row[0] === 'YTM route' && row[2] === 'rejected')[6])
   assert.equal(shape.tiers, 1)
   assert.equal(shape.playable, 0)
@@ -204,10 +204,10 @@ test('guest, free, Premium and unknown plans use one Music request and the same 
     const premium = plan === 'unknown' ? undefined : plan === 'premium'
     const responseContext = { mainAppWebResponseContext: { loggedOut: !account, isPremium: premium } }
     for (const [tracks, extra, code] of [
-      [[signed], { adSlots: [{}, {}], playerAds: [{}] }, 923],
+      [[signed], { adSlots: [{}, {}], playerAds: [{}] }, 922],
       [[aac({ itag: 140, url: privateUrl + '&itag=140&id=file&expire=4102444800&mime=audio%2Fmp4&sparams=id,itag,expire,mime&sig=private' })],
-        skippableAds(), 0],
-      [[aac()], { adPlacements: [{}] }, 920],
+        previewAds(), 0],
+      [[aac()], { adPlacements: [{}] }, 0],
       [[signed], {}, 922],
       [[aac()], {}, 0]
     ]) {
@@ -223,7 +223,6 @@ test('guest, free, Premium and unknown plans use one Music request and the same 
       assert.equal(tiers.length, 1)
       if (code) {
         assert.ok(tiers[0].restriction.startsWith('[' + code + '] '))
-        if (code === 923) assert.match(tiers[0].restriction, /广告.*签名.*换源/)
         assert.doesNotMatch(tiers[0].restriction, /Premium|会员/)
         assert.ok(!tiers[0].url && !tiers[0].actual)
         for (let i = 0; i < 3; i++) await denied(app, code)
@@ -282,7 +281,7 @@ test('DRM and unconfirmed generic addresses remain blocked even for apparent hig
     [player([high], { streamingData: { adaptiveFormats: [high], drmParams: 'private-license' } }), 921],
     [player([{ ...high, drmParams: 'private-license' }]), 921],
     [player([high], { streamingData: { formats: [high], headers: { foo: 'private-header' } } }), 931],
-    [player([signed], { playabilityStatus: { status: 'OK' }, adSlots: [{}] }), 923]
+    [player([signed], { playabilityStatus: { status: 'OK' }, adSlots: [{}] }), 922]
   ]) {
     const app = appFor(data)
     const [option] = await options(app)
@@ -340,7 +339,7 @@ test('finite Music videos with a polling UI are VOD, but live broadcasts and seg
   await denied(appFor(player([], { streamingData: { formats: [aac({ url: undefined })], serverAbrStreamingUrl: privateUrl } })), 924)
 })
 
-test('configuration alone does not imply an ad, while a scheduled break, filled layout or skip UI still needs the player', async () => {
+test('advertising metadata does not select media or suppress the original signed recording', async () => {
   const inactive = { playerLegacyDesktopWatchAdsRenderer: { showInstream: false, showCompanion: false, useGut: false } }
   const forecast = { adPlacementRenderer: { renderer: { clientForecastingAdRenderer: {} } } }
   const config = { playerAds: [inactive], adPlacements: [forecast] }
@@ -356,8 +355,12 @@ test('configuration alone does not imply an ad, while a scheduled break, filled 
     { adPlacements: [forecast, { adPlacementRenderer: { renderer: { adBreakServiceRenderer: {} } } }] },
     { adBreaks: [{}] }, { playerAds: [null] }
   ]) {
-    await denied(appFor(player([aac()], { ...config, ...active })), 920)
-    await denied(appFor(player([signed], { ...config, ...active })), 923)
+    const { track, url, signature } = encodedMedia()
+    const app = appFor(player([track], { ...config, ...active }))
+    assert.equal((await source(app)).url, url + '&sig=' + encodeURIComponent(signature))
+    assert.equal(app.calls.length, 1)
+    safe(app)
+    await denied(appFor(player([signed], { ...config, ...active })), 922)
   }
   await denied(appFor(player([{ ...signed, drmFamilies: ['protected'] }], { adSlots: [layout] })), 921)
 })
@@ -476,9 +479,10 @@ test('delivery resolves redundant completed media signatures and rejects ambiguo
     { url, signature_cipher: form.replace('local', 'different') }
   ]) await denied(appFor(player([aac(extra)])), 935)
   await denied(appFor(player([aac({ url: undefined, signature_cipher: 's=private-way&sp=sig&url=' + encodeURIComponent(url) })])), 922)
-  await denied(appFor(player([aac({ url: ready })], { adPlacements: [{ adPlacementRenderer: {
+  const forecast = appFor(player([aac({ url: ready })], { adPlacements: [{ adPlacementRenderer: {
     renderer: { clientForecastingAdRenderer: {} }, config: { adPlacementConfig: { kind: 'AD_PLACEMENT_KIND_START' } }
-  } }] })), 920)
+  } }] }))
+  assert.equal((await source(forecast)).url, ready)
 })
 
 const challenge = player([], { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in',
@@ -546,7 +550,7 @@ test('a browser cannot authorize a different video or account, upgrade a guest o
   for (const [data, code, kind] of [
     [player([aac()], { videoDetails: { videoId: '12345678901' } }), 902, 'invalid-response'],
     [player([aac()], { responseContext: { mainAppWebResponseContext: { loggedOut: true } } }), 910, 'auth-required'],
-    [player([signed]), 922, 'no-stream'], [player([signed], { adSlots: [{}] }), 923, 'no-stream'],
+    [player([signed]), 922, 'no-stream'], [player([signed], { adSlots: [{}] }), 922, 'no-stream'],
     [player([aac()], { playabilityStatus: { status: 'UNPLAYABLE', reason: 'Premium required' } }), 911, 'membership-required']
   ]) {
     const app = host(() => reply(app.calls.length === 1 ? challenge : data),
@@ -583,7 +587,7 @@ test('cancelled and concurrent verification cannot leak across account changes o
 test('plain sign-in, signed formats and ads never prompt, and Apple and advanced builds never use business WebView', async () => {
   for (const [data, code, kind, platform, variant] of [
     [player([], { playabilityStatus: { status: 'LOGIN_REQUIRED' } }), 910, 'auth-required', 'android'],
-    [player([signed]), 922, 'no-stream', 'android'], [player([signed], { adSlots: [{}] }), 923, 'no-stream', 'android'],
+    [player([signed]), 922, 'no-stream', 'android'], [player([signed], { adSlots: [{}] }), 922, 'no-stream', 'android'],
     [challenge, 913, 'verification-required', 'android', 'import'], [challenge, 913, 'verification-required', 'ios'],
     [challenge, 913, 'verification-required', 'macos']
   ]) {
@@ -617,11 +621,10 @@ test('the selected player version restores the original service bytes only for b
   }
 })
 
-test('signature framing never authorizes an ad break, protected media, denied audio or a different session', async () => {
+test('signature framing never authorizes an ad asset, protected media, denied audio or a different session', async () => {
   const { track } = encodedMedia()
   for (const [data, code, kind] of [
-    [player([track], { adSlots: [{}] }), 923, 'no-stream'],
-    [player([track], { adPlacements: [{ adPlacementRenderer: { renderer: { adBreakServiceRenderer: {} } } }] }), 923, 'no-stream'],
+    [player([track], { videoDetails: { videoId: song.id, isAd: true } }), 902, 'invalid-response'],
     [player([{ ...track, drmFamilies: ['test'] }]), 921, 'no-stream'],
     [player([{ ...track, requiredHeaders: ['test'] }]), 931, 'no-stream'],
     [player([track], { videoDetails: {} }), 922, 'no-stream'],
@@ -658,7 +661,7 @@ test('fulfilled WEB_REMIX layouts count in-stream content and overlay slots sepa
       instreamAdPlayerOverlayRenderer: { skipOrPreviewRenderer: { adPreviewRenderer: {} } }
     } } })
   ]
-  for (const [format, code] of [[signed, 923], [aac(), 920]]) {
+  for (const [format, code] of [[signed, 922], [aac(), 934]]) {
     const app = appFor(player([format], { adSlots }), 'android')
     await assert.rejects(source(app), e => {
       const fields = e.details.structure
@@ -667,7 +670,8 @@ test('fulfilled WEB_REMIX layouts count in-stream content and overlay slots sepa
       assert.equal(fields.filled, 2)
       assert.equal(fields.instream, 1)
       assert.equal(fields.overlays, 1)
-      assert.equal(fields.needsAdPlayer, true)
+      assert.equal(fields.previews, 1)
+      assert.equal(fields.separateAd, true)
       safe(app, e.details, e.message)
       return true
     })
@@ -715,7 +719,7 @@ test('public video technical fallback uses one isolated WEB request and preserve
   assert.equal(lost.calls.length, 2)
   for (const [extra, issue] of [
     [{ videoDetails: { ...videoDetails, musicVideoType: 'MUSIC_VIDEO_TYPE_ATV' } }, 924],
-    [{ adBreaks: [{}] }, 920], [{ streamingData: { drmParams: 'private' } }, 921],
+    [{ streamingData: { drmParams: 'private' } }, 921],
     [{ playabilityStatus: { status: 'UNPLAYABLE' } }, 915]
   ]) {
     const app = appFor({ ...gap, ...extra })

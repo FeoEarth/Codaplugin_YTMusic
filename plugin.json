@@ -31,9 +31,9 @@
       "coda.home@1", "coda.charts@1", "coda.browse@1", "coda.comments@1"
     ],
     "enableNotice": {
-      "zh-Hans": "使用非官方接口可能违反服务条款，触发人机验证、账号风控或限制。游客也可能需要验证。插件会略过独立提供且标有跳过控件的广告素材。其他广告流程、直播及受保护内容可能无法在 Coda 播放。Premium 也不保证能取流。Android 登录报 744 时，在权限管理 → 高级网络设置开启 www.youtube.com 并保存。播放检查另需 *.googlevideo.com。",
-      "zh-Hant": "使用非官方介面可能違反服務條款，觸發人機驗證、帳號安全審查或限制。訪客也可能需要驗證。外掛會略過可分離且可跳過的廣告素材。其他廣告流程、直播及受保護內容可能無法在 Coda 播放。Premium 也不保證能取得音訊。Android 登入出現 744 時，在權限管理 → 進階網路設定開啟 www.youtube.com 並儲存。播放檢查另需 *.googlevideo.com。",
-      "en": "Unofficial API use may violate the Terms of Service and trigger account restrictions or verification, even for guests. The plugin omits separate ads with skip controls. Other ad flows, live or protected tracks may fail in the Coda player even with Premium. For Android error 744, enable www.youtube.com in Advanced network settings and save. Playback checks need *.googlevideo.com."
+      "zh-Hans": "使用非官方接口可能违反服务条款，触发人机验证、账号风控或限制。游客也可能需要验证。插件会略过独立提供的广告，只读取原曲音轨。嵌入媒体的广告、直播及受保护内容可能无法在 Coda 播放。Premium 也不保证能取流。Android 登录报 744 时，在权限管理 → 高级网络设置开启 www.youtube.com 并保存。播放检查另需 *.googlevideo.com。",
+      "zh-Hant": "使用非官方介面可能違反服務條款，觸發人機驗證、帳號安全審查或限制。訪客也可能需要驗證。外掛會略過獨立提供的廣告，只讀取原曲音軌。嵌入媒體的廣告、直播及受保護內容可能無法在 Coda 播放。Premium 也不保證能取得音訊。Android 登入出現 744 時，在權限管理 → 進階網路設定開啟 www.youtube.com 並儲存。播放檢查另需 *.googlevideo.com。",
+      "en": "Unofficial API use may violate the Terms of Service and trigger account restrictions or verification, even for guests. The plugin skips separate ads and selects the original audio. Streams with embedded ads, live or protected tracks may fail in the Coda player even with Premium. For Android error 744, enable www.youtube.com in Advanced network settings and save. Playback checks need *.googlevideo.com."
     }
   }]
 }

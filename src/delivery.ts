@@ -11,8 +11,8 @@ export const enum Issue {
   Formats = 904, VideoOnly = 905, Bitrate = 906, Mime = 907,
   Login = 910, Membership = 911, Region = 912, Verification = 913,
   Removed = 914, Unplayable = 915, Denied = 916, AudioOnly = 917,
-  Live = 918, Ads = 920, License = 921, Cipher = 922,
-  AdsAndCipher = 923, ServerAbr = 924, Manifest = 925, MissingUrl = 926,
+  Live = 918, License = 921, Cipher = 922,
+  ServerAbr = 924, Manifest = 925, MissingUrl = 926,
   Codec = 927, UnsafeUrl = 928, Expiry = 929, AlternateTrack = 930,
   Headers = 931, GuestPermission = 932, MusicPermission = 933, AudioUnconfirmed = 934,
   InvalidEnvelope = 935, MediaPermission = 936, MediaDenied = 937, MediaTransport = 938,
@@ -199,6 +199,6 @@ export function playerTTL(data: Raw) {
     ready = true
     if (result.expires) ttl = Math.min(ttl, result.expires - Date.now() - 60_000)
   }
-  if (!ready || data.adSlots?.length || data.adPlacements?.length || licensed(media)) ttl = Math.min(ttl, 10_000)
+  if (!ready || licensed(media)) ttl = Math.min(ttl, 10_000)
   return Math.max(0, ttl)
 }

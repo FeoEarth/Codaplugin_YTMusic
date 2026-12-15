@@ -3,28 +3,6 @@ import { sourceFormat } from './playback-proof.mjs'
 import { guest } from './guest.mjs'
 import { host, reply } from '../test/host.mjs'
 
-// Independently verify that any active slots have complete video/control
-// pairs, and check the returned URL against the requested player's own formats.
-function paired(player, id) {
-  const slots = (player?.adSlots || []).map(s => s?.adSlotRenderer)
-  const layout = s => s?.fulfillmentContent?.fulfilledLayout || s?.fulfilledLayout
-  const time = v => typeof v === 'string' && /^(0|[1-9]\d{0,15})$/.test(v) ? Number(v) : v
-  const clips = slots.map(s => {
-    const media = layout(s)?.playerBytesAdLayoutRenderer
-    const clip = media?.renderingContent?.instreamVideoAdRenderer ?? media?.instreamVideoAdRenderer
-    if (clip) return { ...clip, layoutId: clip.layoutId ?? media.adLayoutMetadata?.layoutId }
-  }).filter(Boolean)
-  return clips.length * 2 === slots.length && clips.length > 0 && new Set(clips.map(c => c.layoutId)).size === clips.length &&
-    clips.every(c => c.externalVideoId && c.externalVideoId !== id && c.layoutId && c.isSkippable !== false &&
-      Number.isSafeInteger(time(c.skipOffsetMilliseconds)) && c.skipOffsetMilliseconds >= 0 &&
-      slots.filter(s => {
-        const ui = layout(s)?.inPlayerAdLayoutRenderer?.renderingContent?.instreamAdPlayerOverlayRenderer
-        const skip = ui?.skipOrPreviewRenderer?.skipAdRenderer
-        return s?.adSlotMetadata?.triggeringSourceLayoutId === c.layoutId &&
-          skip?.skippableRenderer && time(skip.skipOffsetMilliseconds) === time(c.skipOffsetMilliseconds)
-      }).length === 1)
-}
-
 async function network(call) {
   const { data, status } = await guest(call)
   if (call.path === 'player') {
@@ -42,8 +20,12 @@ async function network(call) {
       'license', !!(media?.licenseInfos?.length || media?.drmParams), 'SABR', !!media?.serverAbrStreamingUrl)
     const id = call.json.videoId
     players.set(id, data)
-    const ads = data?.adSlots?.length || data?.adPlacements?.some(a => a?.adPlacementRenderer?.renderer?.adBreakServiceRenderer)
-    if (data?.videoDetails?.videoId !== id || data?.adBreaks?.length || ads && (!audioOnly || !paired(data, id)) ||
+    const conflict = data?.adSlots?.some(({ adSlotRenderer: slot }) => {
+      const layout = slot?.fulfillmentContent?.fulfilledLayout ?? slot?.fulfilledLayout
+      const media = layout?.playerBytesAdLayoutRenderer
+      return (media?.renderingContent?.instreamVideoAdRenderer ?? media?.instreamVideoAdRenderer)?.externalVideoId === id
+    })
+    if (data?.videoDetails?.videoId !== id || data?.videoDetails?.isAd || media?.isAd || conflict ||
         media?.drmParams || media?.licenseInfos?.length ||
         audioOnly && audioOnly.audioOnlyAvailability !== 'FEATURE_AVAILABILITY_ALLOWED' ||
         data?.playabilityStatus?.status !== 'OK') restricted.add(id)

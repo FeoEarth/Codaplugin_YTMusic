@@ -98,7 +98,7 @@ test('an MP4 fallback requires exact content, explicit permission, signed format
     [{ playabilityStatus: { status: 'LOGIN_REQUIRED' } }, 915],
     [{ videoDetails: { videoId: id, isLive: true } }, 918],
     [{ videoDetails: { videoId: id, isPostLiveDvr: true } }, 925],
-    [{ adSlots: [{}] }, 920], [{ adPlacements: [{}] }, 920], [{ adBreaks: [{}] }, 920]
+    [{ videoDetails: { videoId: id, isAd: true } }, 902]
   ]) blocked(pick({ formats: [mp4] }, extra), reason)
   for (const [change, reason] of [
     [{ drmFamilies: ['protected'] }, 921], [{ headers: { token: 'private' } }, 931],
@@ -229,7 +229,10 @@ test('equivalent audio descriptions retain signed file checks and tolerate optio
   blocked(pick({ formats: [{ ...aac, targetDurationSec: 'invalid' }] }), 925)
   const lookup = { renderer: { adBreakServiceRenderer: { getAdBreakUrl: 'private', loggingDirectives: {} } } }
   const ads = adPlacementRenderer => ({ adPlacements: [{ adPlacementRenderer }] })
-  assert.equal(pick({ formats: [aac] }, ads(lookup)).shape.lookupOnly, true)
-  blocked(pick({ formats: [aac] }, ads({ ...lookup, config: { adTimeOffset: {} } })), 920)
-  blocked(pick({ formats: [aac] }, { ...ads(lookup), adBreaks: [{}] }), 920)
+  const promo = { ...opus, isAd: true }
+  for (const extra of [ads(lookup), ads({ ...lookup, config: { adTimeOffset: {} } }), { ...ads(lookup), adBreaks: [{}] }]) {
+    const result = pick({ formats: [promo, aac] }, extra)
+    assert.equal(result.shape.breaks, 1)
+    assert.deepEqual(result.choices.map(c => c.source.url), [aac.url])
+  }
 })

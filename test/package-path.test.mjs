@@ -9,7 +9,7 @@ import { summarize, decode } from '../scripts/inspect-export.mjs'
 import { sourceFormat } from '../scripts/playback-proof.mjs'
 import { packageId } from '../scripts/package-id.mjs'
 import { bundle, host, manifest, prefix, reply } from './host.mjs'
-import { skippableAds } from './ad-fixture.mjs'
+import { previewAds, skippableAds } from './ad-fixture.mjs'
 import { testEnvelope } from './envelope.mjs'
 import { fixture } from './mp4-fixture.mjs'
 
@@ -68,7 +68,7 @@ test('installed E digest identifies the exact old entry and its pre-CDN ad gate'
   assert.ok(app.logs.some(([message]) => message.startsWith('[923]') && message.includes('ytopen')))
 })
 
-test('entry build, ad decision, withheld signatures and branch code are consistent', async () => {
+test('entry build and unresolved signature diagnostics survive independent ad slots', async () => {
   const current = packageId(readFileSync(process.env.YTM_PACKAGE || 'dist/youtube-music.codaplugin'))
   assert.equal(current.version, manifest.version)
   if (candidate) assert.ok(current.sourceCommit.startsWith(build.slice(3)) && manifest.name.endsWith(build))
@@ -82,15 +82,15 @@ test('entry build, ad decision, withheld signatures and branch code are consiste
   for (const platform of ['android', 'ios', 'macos']) {
     const app = run(data, undefined, { platform })
     await assert.rejects(source(app), e => {
-      assert.equal(e.details.issue, 923)
-      assert.equal(e.details.code, platform === 'android' && candidate ? -673 : 923)
+      assert.equal(e.details.issue, 922)
+      assert.equal(e.details.code, platform === 'android' && candidate ? -655 : 922)
       if (candidate) {
         assert.equal(e.details.build, build)
-        assert.ok(e.message.includes(build + ' A1O1M0V1 G1/1'))
+        assert.ok(e.message.includes(build + ' A1O1M0V1 S'))
       }
       const s = e.details.structure
-      assert.equal(s.cipherHeld, 3)
-      assert.equal(s.cipherUnresolved, 0)
+      assert.equal(s.cipherHeld, 0)
+      assert.equal(s.cipherUnresolved, 3)
       assert.equal(s.authorized, false)
       clean([app.logs, e.message, e.details])
       return true
@@ -123,35 +123,31 @@ test('same signed song with paired ad controls stops in F but now selects only t
     assert.deepEqual(app.calls.slice(1).map(c => c.url), platform === 'android' ? [expected] : [])
     const s = JSON.parse(paths(app).find(r => r[2] === 'selection')[6])
     assert.equal(s.separateAd, true)
-    assert.equal(s.needsAdPlayer, false)
     assert.equal(s.unpacked, 2)
     clean(app.logs)
   }
 })
 
-test('skip UI must be paired and unambiguous; no ad, lookup or media requests on incomplete evidence', async () => {
-  const make = () => response([wrappedTrack(aac)], [wrappedTrack(mixed)], skippableAds())
-  for (const invalid of [
-    d => d.adSlots.pop(), d => d.adSlots.push(d.adSlots[1]), d => d.adSlots.push({}),
-    d => { d.adSlots[0].adSlotRenderer.fulfilledLayout = {} },
+test('preview-only, non-skippable, missing and reordered overlays never replace or block the original audio', async () => {
+  for (const modify of [
+    () => {}, d => d.adSlots.pop(), d => d.adSlots.reverse(), d => d.adSlots.push({}),
     d => { d.adBreaks = [{}] }, d => d.playerAds.push({ futureRenderer: {} }),
-    d => d.adPlacements.push({ adPlacementRenderer: { renderer: { instreamVideoAdRenderer: {} } } }),
-    d => { d.adPlacements[0].adPlacementRenderer.renderer.adBreakServiceRenderer.requiresPlayback = true },
     d => { d.adSlots[1].adSlotRenderer.adSlotMetadata.triggeringSourceLayoutId = 'other' },
-    (_, clip) => { clip.externalVideoId = song.id }, (_, clip) => { clip.isSkippable = false },
-    (_, clip) => { delete clip.skipOffsetMilliseconds }, (_, clip) => { clip.skipOffsetMilliseconds++ },
-    (_, clip, ui) => { clip.skipOffsetMilliseconds = ui.skipAdRenderer.skipOffsetMilliseconds = -1 },
-    (_, clip, ui) => { delete ui.skipAdRenderer.skippableRenderer },
-    (_, clip, ui) => { ui.previewRenderer = {} }, (_, clip, ui) => { delete ui.skipAdRenderer },
-    d => { d.playabilityStatus = { status: 'OK' } }
+    (_, clip) => { clip.isSkippable = false }, (_, clip) => { clip.skipOffsetMilliseconds = -1 }
   ]) {
-    const data = make()
-    const [video, control] = data.adSlots.map(s => s.adSlotRenderer.fulfillmentContent.fulfilledLayout)
-    invalid(data, video.playerBytesAdLayoutRenderer.renderingContent.instreamVideoAdRenderer,
-      control.inPlayerAdLayoutRenderer.renderingContent.instreamAdPlayerOverlayRenderer.skipOrPreviewRenderer)
-    const app = run(data)
-    await assert.rejects(source(app), e => e.details.issue === 923 && e.details.structure.cipherHeld === 2)
-    assert.equal(app.calls.length, 1)
+    const ads = previewAds()
+    const clip = ads.adSlots[0].adSlotRenderer.fulfillmentContent.fulfilledLayout
+      .playerBytesAdLayoutRenderer.renderingContent.instreamVideoAdRenderer
+    clip.streamingData = { adaptiveFormats: [{ ...aac, url: aac.url + '&ad=1' }] }
+    modify(ads, clip)
+    const data = response([wrappedTrack(aac)], [wrappedTrack(mixed)], ads)
+    const app = run(data, () => prefix())
+    assert.equal((await tiers(app))[0].restriction, undefined)
+    const picked = await source(app)
+    assert.equal(sourceFormat(data, song.id, picked.url), data.streamingData.adaptiveFormats[0])
+    assert.deepEqual(app.calls.map(c => c.path), ['player', '/videoplayback'])
+    assert.equal(app.calls[1].url, picked.url)
+    assert.equal(picked.url.includes('&ad='), false)
     clean(app.logs)
   }
 })
@@ -314,35 +310,27 @@ test('paired slot metadata and proto decimal times do not hide an otherwise vali
   clean(app.logs)
 })
 
-test('H export separates layout, preview, timing and identity evidence without exposing the slot', async () => {
-  for (const [hold, invalidate] of [
-    ['placement', d => { d.adBreaks = [{}] }],
-    ['layout', (d, clip, buttons) => { buttons.unknownRenderer = {} }],
-    ['no-skip', (d, clip, buttons) => { delete buttons.skipAdRenderer }],
-    ['timing', (d, clip) => { clip.skipOffsetMilliseconds = '5e3' }],
-    ['identity', (d, clip) => { clip.externalVideoId = song.id }],
-    ['pairing', d => { d.adSlots[1].adSlotRenderer.adSlotMetadata.triggeringSourceLayoutId = 'private' }]
-  ]) {
-    const ads = skippableAds()
-    const [video, control] = ads.adSlots.map(s => s.adSlotRenderer.fulfillmentContent.fulfilledLayout)
-    invalidate(ads, video.playerBytesAdLayoutRenderer.renderingContent.instreamVideoAdRenderer,
-      control.inPlayerAdLayoutRenderer.renderingContent.instreamAdPlayerOverlayRenderer.skipOrPreviewRenderer)
-    for (const file of [wrappedTrack(aac), aac]) {
-      const app = run(response([file], [], ads))
-      await assert.rejects(source(app), e => {
-        const s = e.details.structure
-        assert.equal(e.details.issue, file.url ? 920 : 923)
-        assert.equal(s.normalizedFiles, 0)
-        assert.equal(s.candidates, 0)
-        if (candidate) {
-          assert.equal(decode(e.details.code).hold, hold)
-          assert.equal(decode(e.details.code).issue, e.details.issue)
-        }
-        clean([app.logs, e.details])
-        return true
-      })
-      assert.equal(app.calls.length, 1)
-    }
+test('an ad-only payload cannot supply a track when the original has no media', async () => {
+  const data = response([], [], previewAds())
+  const clip = data.adSlots[0].adSlotRenderer.fulfillmentContent.fulfilledLayout
+    .playerBytesAdLayoutRenderer.renderingContent.instreamVideoAdRenderer
+  clip.streamingData = { adaptiveFormats: [aac] }
+  const app = run(data)
+  await assert.rejects(source(app), e => e.details.issue === 904)
+  assert.deepEqual(app.calls.map(c => c.path), ['player'])
+  clean(app.logs)
+})
+
+test('an ad identifying the requested video is never a replacement for the song', async () => {
+  const ads = previewAds()
+  const clip = ads.adSlots[0].adSlotRenderer.fulfillmentContent.fulfilledLayout
+    .playerBytesAdLayoutRenderer.renderingContent.instreamVideoAdRenderer
+  clip.externalVideoId = song.id
+  for (const file of [wrappedTrack(aac), aac]) {
+    const app = run(response([file], [], ads))
+    await assert.rejects(source(app), e => e.details.issue === 902 && e.details.structure.adConflict)
+    assert.equal(app.calls.length, 1)
+    clean(app.logs)
   }
 })
 
@@ -448,8 +436,11 @@ test('Android export decoder keeps just the permitted delivery evidence', () => 
   clean(actual)
   const events = summarize(Buffer.from([text + '能力调用 · OK',
     '1 ERROR PLAYBACK player.error value=2004 trace=other',
-    '2 ERROR PLAYBACK player.error value=2004 trace=private type=private'].join('\n')))
-  assert.equal(events.length, 2)
+    '2 ERROR PLAYBACK player.error value=2004 trace=private type=private',
+    '3 INFO PERFORMANCE player.first_audio value=0 trace=other',
+    '4 INFO PERFORMANCE player.first_audio value=0 trace=private'].join('\n')))
+  assert.equal(events.length, 3)
+  assert.deepEqual(events[2], { stage: 'FirstAudio' })
   assert.deepEqual(events[1], { stage: 'HostOpen', playerError: 2004 })
   assert.equal(decode(-677).hold, 'scheduled')
   clean(events)

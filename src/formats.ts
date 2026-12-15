@@ -101,6 +101,7 @@ export function formats(media?: Raw) {
   const audio: Format[] = [], mp4: Format[] = [], muxed: Format[] = []
   let manifests = 0
   for (const [i, raw] of all.entries()) {
+    if (raw.isAd === true || raw.isAdFormat === true) continue
     const adaptiveFile = i < adaptive.length
     const mime = str(raw.mimeType ?? raw.mime_type) || knownContainer(metric(raw.itag)) || ''
     const type = container(mime.split(';')[0].trim().toLowerCase())

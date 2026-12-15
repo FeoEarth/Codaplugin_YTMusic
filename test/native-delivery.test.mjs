@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { host, prefix, reply } from './host.mjs'
-import { skippableAds } from './ad-fixture.mjs'
+import { previewAds } from './ad-fixture.mjs'
 import { testEnvelope } from './envelope.mjs'
 import { readMediaRange, sourceFormat } from '../scripts/playback-proof.mjs'
 
@@ -56,14 +56,14 @@ test('indexed AAC checks a nonzero range once and leaves the first read to Andro
   }
 })
 
-test('original signed AAC survives envelope, paired controls, three session types and a fresh nonce per account', async () => {
+test('original signed AAC survives envelope, preview-only ads, three session types and a fresh nonce per account', async () => {
   const f = file()
   const { wire } = testEnvelope(30, 30)
   f.signatureCipher = 'url=' + encodeURIComponent(f.url.replace('&sig=private', '&n=abcdefghijklmnopqr')) +
     '&sp=sig&s=' + encodeURIComponent(wire)
   delete f.url
   for (const premium of [false, true]) {
-    const data = { ...player(f), ...skippableAds() }
+    const data = { ...player(f), ...previewAds() }
     const app = run(data)
     const guest = await source(app)
     assert.equal(app.calls.length, 2)
@@ -129,7 +129,7 @@ test('signed size, length, version and track rights are checked before native ha
     [(_, d) => { d.videoDetails.videoId = 'ABCDEFGHIJK' }, 902],
     [(_, d) => { d.playabilityStatus = { status: 'LOGIN_REQUIRED' } }, 910],
     [(_, d) => { d.playabilityStatus.audioOnlyPlayability = {} }, 917],
-    [(_, d) => { d.adSlots = [{}] }, 920]
+    [(_, d) => { d.videoDetails.isAd = true }, 902]
   ]) {
     const f = file(), data = player(f)
     change(f, data)

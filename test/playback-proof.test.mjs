@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { test } from 'node:test'
+import { previewAds } from './ad-fixture.mjs'
 import { fragmentedAAC } from './fragmented-aac.mjs'
 import { host, reply } from './host.mjs'
 import { guest } from '../scripts/guest.mjs'
@@ -112,7 +113,7 @@ for (const format of ['m4a', 'fragmented', 'mp4', 'opus']) {
         '&mime=' + encodeURIComponent(mime) + '&sparams=id,expire,itag,mime&sig=test'
       const item = format === 'fragmented' ? fragmentedAAC(media, '48000', 1) : { ...file, itag, contentLength: String(media.length), url: mediaUrl,
         mimeType: mime + '; codecs="' + (opus ? 'opus' : 'mp4a.40.2') + '"', audioQuality: 'AUDIO_QUALITY_MEDIUM' }
-      const data = { ...player, playabilityStatus: { status: 'OK', audioOnlyPlayability: {
+      const data = { ...player, ...previewAds(), playabilityStatus: { status: 'OK', audioOnlyPlayability: {
         audioOnlyPlayabilityRenderer: { audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED' }
       } }, streamingData: { [format === 'm4a' ? 'formats' : 'adaptiveFormats']: [item] } }
       const target = mediaUrl.replace('test.googlevideo', 'edge.googlevideo') + '&redirect_counter=1'

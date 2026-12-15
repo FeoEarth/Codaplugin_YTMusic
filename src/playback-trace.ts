@@ -17,7 +17,7 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
   const selection = stage === 'selection' || stage === 'options' || stage === 'rejected' || stage === 'prepared'
   const keys = selection
     ? ['video', 'song', 'musicVideo', 'guest', 'free', 'premium', 'matched', 'audioOnlyAllowed', 'authorized', 'audio', 'aac', 'opus', 'mp4', 'muxed', 'direct', 'adSlots',
-       'cipher', 'cipherHeld', 'cipherUnresolved', 'unpacked', 'normalizedFiles', 'drm', 'filled', 'instream', 'breaks', 'scheduled', 'lookupOnly', 'adHold', 'skippable', 'separateAd', 'needsAdPlayer',
+       'cipher', 'cipherHeld', 'cipherUnresolved', 'unpacked', 'normalizedFiles', 'drm', 'filled', 'instream', 'overlays', 'previews', 'breaks', 'scheduled', 'separateAd', 'adConflict',
        'candidates', 'eligible', 'nativeAAC', 'pendingMP4', 'signatureConfigured', 'tiers', 'playable', 'restricted', 'estimated']
     : ['tier', 'expanded']
   const fields: Shape = {}
@@ -43,12 +43,6 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
 // Marked candidates use the negative ranges. No synthetic bridge calls.
 export function exportedIssue(api: Client, issue: Issue, s: Shape) {
   if (!build || String(api.coda.device.platform) !== 'android') return issue
-  if (issue === Issue.AdsAndCipher || issue === Issue.Ads) {
-    if (s.audioOnlyAllowed && s.adHold) return -(issue === Issue.AdsAndCipher ? 670 : 680) - Number(s.adHold)
-    const mask = (s.muxed || s.mp4 ? 1 : 0) + (s.audioOnlyAllowed ? 2 : 0) +
-      (s.instream ? 4 : 0) + (s.breaks ? 8 : 0)
-    return -(issue === Issue.AdsAndCipher ? 600 : 616) - mask
-  }
   // Distinguish a downstream failure after taking the separate-content
   // route from a failure on an ad-free response, even in a text export.
   if (issue === Issue.Cipher || issue === Issue.AudioUnconfirmed) {
@@ -66,8 +60,7 @@ export function labelPath(s: Shape) {
   if (!build) return ''
   const n = (v: boolean | number) => Math.min(99, Number(v || 0))
   const tracks = s.streamingData ? ' A' + n(s.aac) + 'O' + n(s.opus) + 'M' + n(s.mp4) + 'V' + n(s.muxed) : ''
-  const outcome = s.needsAdPlayer ? ' G' + n(s.instream) + '/' + n(s.breaks) + ' H' + n(s.adHold) :
-    s.selected ? ' T' + s.selected + 'R' + n(s.reads) + (s.fallback ? 'F' : '') +
+  const outcome = s.selected ? ' T' + s.selected + 'R' + n(s.reads) + (s.fallback ? 'F' : '') +
       (s.seekRange ? ' K' : '') + ' Q' + n(s.tier) + (s.downgrade ? '↓' : '') : ''
   return build + (s.web ? ' W' : '') + tracks + (s.separateAd ? ' S' : '') + (s.normalizedN ? ' N' : '') + (s.redirects ? ' D' + n(s.redirects) : '') + outcome + (s.mediaHttp ? ' HTTP ' + s.mediaHttp : '') + ' · '
 }

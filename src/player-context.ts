@@ -26,16 +26,14 @@ export function audioGrant(status?: Raw) {
 export function playerContext(data: Raw, id: string) {
   const status = data.playabilityStatus, video = data.videoDetails
   const grant = status?.audioOnlyPlayability?.audioOnlyPlayabilityRenderer
-  const ads = advertising(data)
   const matched = video?.videoId === id
   const permission = audioGrant(status)
   const audioOnlyAllowed = permission === true
-  const separateAd = ads.skippable && matched && audioOnlyAllowed && status?.status === 'OK'
   return {
     matched, audioOnlyPlayabilityRenderer: !!grant, audioOnlyAllowed, audioDenied: permission === false,
     liveStreamability: !!status?.liveStreamability, live: live(data),
     postLiveDvr: !!video?.isPostLiveDvr,
-    ...ads, separateAd, needsAdPlayer: ads.needsAdPlayer && !separateAd
+    ...advertising(data, id)
   }
 }
 

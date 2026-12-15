@@ -82,10 +82,10 @@ test('restricted sources never launch a player or inject commands into search', 
       openWebSession: async () => opened.push('web') })
     const audio = app.caps['playback.audio@1'], search = app.caps['search@1']
     const [tier] = await audio.qualityOptions({ id })
-    assert.match(tier.restriction, /^\[923\] /)
+    assert.match(tier.restriction, /^\[922\] /)
     assert.ok(tier.restriction.length <= 120)
     assert.doesNotMatch(tier.restriction, /ytopen|private|abcdefghijk|https:/i)
-    await assert.rejects(audio.getAudioSource({ id }, 'higher'), e => e.details.code === 923)
+    await assert.rejects(audio.getAudioSource({ id }, 'higher'), e => e.details.code === 922)
     await app.caps['reports@1'].reportPlayback({ type: 'start', song: { id } })
     assert.equal(app.calls.length, 1)
     assert.equal((await search.suggestions('ytopen', 2))[0], 'suggestion')

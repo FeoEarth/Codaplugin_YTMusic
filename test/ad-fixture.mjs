@@ -22,3 +22,17 @@ export function skippableAds() {
     } } }]
   }
 }
+
+// WEB_REMIX preview-only overlay seen on a distinct pre-roll. The content
+// response still has its own videoDetails and top-level streamingData.
+export function previewAds() {
+  const data = skippableAds()
+  const [video, overlay] = data.adSlots.map(s => s.adSlotRenderer.fulfillmentContent.fulfilledLayout)
+  const clip = video.playerBytesAdLayoutRenderer.renderingContent.instreamVideoAdRenderer
+  delete clip.skipOffsetMilliseconds
+  clip.playerVars = 'private-vars'
+  overlay.inPlayerAdLayoutRenderer.renderingContent.instreamAdPlayerOverlayRenderer.skipOrPreviewRenderer = {
+    adPreviewRenderer: { staticPreview: {}, trackingParams: 'private' }
+  }
+  return data
+}

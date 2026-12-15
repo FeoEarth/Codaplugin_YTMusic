@@ -57,15 +57,18 @@ export function summarize(zip) {
   }
   if (!bytes || bytes.length > max) throw Error()
   const calls = []
-  // Match Media3 failures only within the same host trace. Other platforms
+  // Match host events only within the same trace. Other platforms
   // and later retries can share a timestamp. Never print the trace itself.
   const dispatched = new Set()
   for (const line of Buffer.from(bytes).toString().split(/\r?\n/)) {
     if (!line.trim()) continue
     const trace = !compressed && /(?:^|\s)trace=([\w-]{1,128})(?:\s|$)/.exec(line)?.[1]
-    if (trace && dispatched.has(trace) && /\bERROR PLAYBACK player\.error value=2004(?:\s|$)/.test(line)) {
-      calls.push({ stage: 'HostOpen', playerError: 2004 })
-      continue
+    if (trace && dispatched.has(trace)) {
+      if (/\bERROR PLAYBACK player\.error value=2004(?:\s|$)/.test(line)) {
+        calls.push({ stage: 'HostOpen', playerError: 2004 })
+      } else if (/\bINFO PERFORMANCE player\.first_audio\s/.test(line)) {
+        calls.push({ stage: 'FirstAudio' })
+      }
     }
     const { plugin: p, elapsedMs } = compressed ? JSON.parse(line) : textRecord(line)
     if (p?.id !== 'youtube-music' || p.member !== 'playback.audio@1.getAudioSource' ||

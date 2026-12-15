@@ -82,7 +82,7 @@ export function expiresAt(resource: Resource, choice: Choice) {
 // identified public video. Never change clients on a playback refusal.
 export function needsVideoFile(r: Resource, failure?: { issue: Issue, http: number }) {
   if (r.web || !r.shape.matched || r.content !== 'video' && r.content !== 'music-video' ||
-      r.shape.needsAdPlayer || r.shape.separateAd || r.shape.drm || r.shape.postLiveDvr) return false
+      r.shape.adConflict || r.shape.drm || r.shape.postLiveDvr) return false
   if (failure) return failure.issue === Issue.MediaBytes || failure.issue === Issue.VideoTrack ||
     failure.issue === Issue.MediaStatus && [404, 416].includes(failure.http)
   return !r.choices.length && [Issue.Formats, Issue.VideoOnly, Issue.MissingUrl, Issue.ServerAbr,
