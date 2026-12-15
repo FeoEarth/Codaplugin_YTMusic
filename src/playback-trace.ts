@@ -24,7 +24,7 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
   if (selection) for (const key of Object.keys(shape)) {
     if (/^reject9\d\d$/.test(key) && Number.isInteger(shape[key])) fields[key] = shape[key]
   }
-  for (const key of [...keys, 'web', 'hostRefresh', 'boundedRanges', 'requested', 'tier', 'selected', 'lastHttp', 'lastIssue', 'downgrade', 'seekRange', 'normalizedN', 'mediaHttp', 'reads', 'redirects', 'native', 'fallback', 'renewed', 'cache', 'videoTrack']) {
+  for (const key of [...keys, 'web', 'hostRefresh', 'boundedRanges', 'requested', 'tier', 'selected', 'lastHttp', 'lastIssue', 'downgrade', 'seekRange', 'continuation', 'normalizedN', 'mediaHttp', 'reads', 'redirects', 'native', 'fallback', 'renewed', 'cache', 'videoTrack']) {
     const value = shape[key]
     if (typeof value === 'boolean' || Number.isInteger(value)) fields[key] = value
   }
@@ -50,6 +50,8 @@ export function exportedIssue(api: Client, issue: Issue, s: Shape) {
       (s.audioOnlyAllowed ? 2 : 0) - (s.signatureConfigured ? 4 : 0) - (s.separateAd ? 16 : 0)
   }
   if (issue >= Issue.MediaPermission && issue <= Issue.VideoTrack) {
+    if (s.continuation && issue === Issue.MediaDenied && s.mediaHttp === 403)
+      return -310 - Number(s.selected || 0) - (s.renewed ? 4 : 0)
     const base = (s.normalizedN ? 400 : 700) + (s.separateAd ? 100 : 0)
     return -base - (issue - Issue.MediaPermission) * 10 - Number(s.selected || 0) - (s.fallback ? 4 : 0)
   }
@@ -61,6 +63,6 @@ export function labelPath(s: Shape) {
   const n = (v: boolean | number) => Math.min(99, Number(v || 0))
   const tracks = s.streamingData ? ' A' + n(s.aac) + 'O' + n(s.opus) + 'M' + n(s.mp4) + 'V' + n(s.muxed) : ''
   const outcome = s.selected ? ' T' + s.selected + 'R' + n(s.reads) + (s.fallback ? 'F' : '') +
-      (s.seekRange ? ' K' : '') + ' Q' + n(s.tier) + (s.downgrade ? '↓' : '') : ''
+      (s.continuation ? ' C' : s.seekRange ? ' K' : '') + ' Q' + n(s.tier) + (s.downgrade ? '↓' : '') : ''
   return build + (s.web ? ' W' : '') + tracks + (s.separateAd ? ' S' : '') + (s.normalizedN ? ' N' : '') + (s.redirects ? ' D' + n(s.redirects) : '') + outcome + (s.mediaHttp ? ' HTTP ' + s.mediaHttp : '') + ' · '
 }

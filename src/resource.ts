@@ -3,6 +3,7 @@ import type { Client } from './client'
 import { responseKey } from './account'
 import { audio, type Choice, tiers } from './audio'
 import { Issue } from './delivery'
+import { fileSignature } from './media-url'
 import { type Raw, str } from './tree'
 
 // Account entitlement describes the session, never the rights for a video.
@@ -113,4 +114,22 @@ export function replacement(old: Resource, track: Choice, next: Resource): Choic
   if (!same) return Issue.AlternateTrack
   if (same.source.url === track.source.url) return Issue.Expiry
   return same
+}
+
+// After a partial read, a new player response may separately authorize
+// another encoding of this recording. Never replay an old grant or switch
+// player clients, audio tracks, effects or accounts to recover a refusal.
+export function renewedAlternatives(old: Resource, track: Choice, next: Resource) {
+  const duration = track.source.durationMs
+  if (next.web !== old.web || conflict(old, next) || !next.shape.audioOnlyAllowed || !duration) return []
+  const pool = candidates(next, track.quality, true)
+  if (typeof pool === 'number') return []
+  const previous = new Set(old.choices.map(t => fileSignature(t.source.url)))
+  return pool.filter(t => {
+    const signature = fileSignature(t.source.url)
+    return signature && !previous.has(signature) && t.itag && t.itag !== track.itag && !t.inspect &&
+      t.trackId === track.trackId && t.language === track.language && t.variant === track.variant &&
+      t.drc === track.drc && t.voiceBoost === track.voiceBoost &&
+      t.source.durationMs && Math.abs(t.source.durationMs - duration) <= 1000
+  })
 }

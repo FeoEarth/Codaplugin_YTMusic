@@ -2,7 +2,8 @@
 // this process. See check-android-reader.mjs for the separate reader replay.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { host, prefix, reply } from './host.mjs'
+import { androidIssue, host, prefix, reply } from './host.mjs'
+import { decode } from '../scripts/inspect-export.mjs'
 import { previewAds } from './ad-fixture.mjs'
 import { testEnvelope } from './envelope.mjs'
 import { readMediaRange, sourceFormat } from '../scripts/playback-proof.mjs'
@@ -32,6 +33,143 @@ const api = app => app.caps['playback.audio@1']
 const source = (app, track = song) => api(app).getAudioSource(track, 'higher')
 const paths = app => app.logs.filter(r => r[0] === 'YTM route' && r[2] === 'prepared')
 const clean = value => assert.doesNotMatch(JSON.stringify(value), /private|googlevideo|https?:|Cookie|Bearer|abcdefghijk|SAPISID|1780000000000000/i)
+
+const windowRange = 'bytes=888832-1150975'
+const fullSong = { ...song, durationMs: 240000 }
+function longFile(sig = 'old', size = 4000000) {
+  const track = file()
+  return { ...track, contentLength: String(size), approxDurationMs: '240000',
+    url: track.url.replace('clen=1000000', 'clen=' + size).replace('dur=60.', 'dur=240.').replace('sig=private', 'sig=' + sig) }
+}
+function longPlayer(track = longFile()) {
+  const data = player(track)
+  data.videoDetails.lengthSeconds = '240'
+  return data
+}
+function segment(c, tag = '"one"') {
+  const range = c.headers.Range
+  const size = Number(new URL(c.url).searchParams.get('clen'))
+  const [from, to] = range.slice(6).split('-').map(Number)
+  if (!from) return prefix(c.url.includes('itag=251') ? 'opus' : 'm4a', range, size)
+  return reply(new Uint8Array(to - from + 1), 206, { 'Content-Range': range.replace('=', ' ') + '/' + size, ETag: tag })
+}
+
+test('Android checks the actual continuation window on the final CDN edge, with a finite end and no credentials', async () => {
+  for (const size of [4000000, 1100000]) {
+    const app = run(longPlayer(longFile('old', size)), {}, c => c.url.includes('test.googlevideo')
+      ? reply('', 302, { Location: c.url.replace('test.', 'edge.') }) : segment(c))
+    await app.caps['auth@1'].restoreSession(session)
+    await api(app).qualityOptions(fullSong)
+    assert.equal(app.calls.length, 1)
+    const ready = await source(app, fullSong)
+    assert.equal(ready.boundedRanges, true)
+    assert.equal(ready.size, size)
+    assert.equal((await source(app, fullSong)).url, ready.url)
+    assert.deepEqual(app.calls.slice(1).map(c => c.headers.Range), ['bytes=262144-266239', 'bytes=262144-266239',
+      size === 4000000 ? windowRange : 'bytes=888832-1099999'])
+    for (const c of app.calls.slice(2)) {
+      assert.equal(c.url, ready.url)
+      assert.equal(c.cookies, false)
+      assert.equal(c.userAgent, 'Coda Android')
+      assert.deepEqual(Object.keys(c.headers), ['Range'])
+    }
+    assert.ok(paths(app).every(p => JSON.parse(p[6]).continuation))
+    clean(app.logs)
+    app.dispose()
+  }
+})
+
+test('Android confirms fresh signed media after a partial 403, without changing recordings or replaying a refused address', async () => {
+  for (const mode of ['rotate', 'other', 'removed', 'same', 'repeat', 'login', 'wrong', 'language', '401', '429', 'initial']) {
+    let loads = 0
+    const app = host(c => {
+      if (c.path === 'player') {
+        const fresh = ++loads === 2
+        const data = longPlayer(longFile(fresh && mode !== 'same' && mode !== 'other' ? 'new' : 'old'))
+        if (fresh && mode === 'login') data.playabilityStatus.status = 'LOGIN_REQUIRED'
+        if (fresh && mode === 'wrong') data.videoDetails.videoId = 'wrongVideo1'
+        if (fresh && mode === 'language') data.streamingData.adaptiveFormats[0].audioTrack = { id: 'dub', audioIsDefault: true }
+        if (mode === 'other' || mode === 'removed') {
+          const alt = longFile(fresh ? 'other2' : 'other1')
+          Object.assign(alt, { itag: 251, mimeType: 'audio/webm; codecs="opus"',
+            url: alt.url.replace('itag=140', 'itag=251').replace('audio%2Fmp4', 'audio%2Fwebm') })
+          if (fresh && mode === 'removed') data.streamingData.adaptiveFormats.length = 0
+          data.streamingData.adaptiveFormats.push(alt)
+        }
+        return reply(data)
+      }
+      if (mode === 'initial' || c.headers.Range === windowRange && (loads === 1 || mode === 'repeat')) {
+        return reply('', Number(mode) || 403)
+      }
+      return segment(c)
+    }, { platform: 'android' })
+    await app.caps['auth@1'].restoreSession(session)
+    if (mode === 'rotate' || mode === 'other' || mode === 'removed') {
+      const item = await source(app, fullSong)
+      assert.equal(item.format, mode === 'rotate' ? 'm4a' : 'opus')
+      assert.ok(item.url.includes(mode === 'rotate' ? 'sig=new' : 'sig=other2'))
+      const trace = JSON.parse(paths(app)[0][6])
+      assert.ok(trace.renewed && trace.continuation && trace.lastHttp === 403)
+      assert.equal(app.calls.at(-1).headers.Range, windowRange)
+      assert.equal((await source(app, fullSong)).format, item.format)
+      assert.ok((await api(app).qualityOptions(fullSong)).some(t => !t.restriction && t.title === item.title))
+      assert.equal(app.calls.length, 6)
+    } else {
+      const issue = ({ login: 910, wrong: 902, language: 930, 429: 939 })[mode] ?? 937
+      await assert.rejects(source(app, fullSong), e => androidIssue(e, issue))
+      assert.equal(paths(app).length, 0)
+      if (mode === 'same' || mode === 'repeat') {
+        await assert.rejects(source(app, fullSong), e => androidIssue(e, 937))
+        assert.equal(app.calls.length, mode === 'same' ? 4 : 6)
+      }
+    }
+    assert.equal(loads, Number(mode) || mode === 'initial' ? 1 : 2)
+    assert.ok(app.calls.filter(c => c.path === 'player').every(c => c.json.videoId === song.id &&
+      c.headers.Cookie === app.calls[0].headers.Cookie && c.json.context.client.clientName === 'WEB_REMIX'))
+    clean(app.logs)
+    app.dispose()
+  }
+  assert.deepEqual(decode(-315), { issue: 937, http: 403, phase: 'continuation', renewed: true, format: 'aac' })
+})
+
+test('Android preserves the address only for the same grant after 55s, and rechecks bytes on every renewal', async () => {
+  let now = Date.now(), sig = 'old', tag = '"one"'
+  const app = host(c => c.path === 'player' ? reply(longPlayer(longFile(sig))) :
+    segment(c, c.headers.Range === windowRange ? tag : '"one"'),
+  { platform: 'android', clock: class extends Date { static now() { return now } } })
+  const initial = await source(app, fullSong)
+  now += 55000
+  assert.equal((await source(app, fullSong)).url, initial.url)
+  assert.equal(app.calls.length, 6)
+  const explicit = { ...fullSong, refreshAudio: true }
+  assert.equal((await source(app, explicit)).url, initial.url)
+  assert.equal(app.calls.length, 9)
+  sig = 'new'
+  const next = await source(app, explicit)
+  assert.notEqual(next.url, initial.url)
+  await app.caps['auth@1'].restoreSession(session)
+  assert.notEqual((await source(app, fullSong)).url, next.url)
+  tag = '"changed"'
+  await assert.rejects(source(app, explicit), e => androidIssue(e, 940))
+  clean(app.logs)
+  app.dispose()
+})
+
+test('Android never hands off an invalid, redirected or incomplete continuation', async () => {
+  for (const mode of ['redirect', 'short', 'wrong', '416']) {
+    const app = run(longPlayer(), {}, c => {
+      if (c.headers.Range !== windowRange) return segment(c)
+      if (mode === 'redirect') return reply('', 302, { Location: c.url.replace('test.', 'edge.') })
+      if (mode === '416') return reply('', 416)
+      const range = mode === 'short' ? 'bytes=888832-1150974' : 'bytes=0-262143'
+      return reply(new Uint8Array(mode === 'short' ? 262143 : 262144), 206, { 'Content-Range': range.replace('=', ' ') + '/4000000', ETag: '"one"' })
+    })
+    await assert.rejects(source(app, fullSong), e => androidIssue(e, mode === 'redirect' ? 948 : mode === '416' ? 939 : 940))
+    assert.equal(app.calls.length, 3)
+    assert.equal(paths(app).length, 0)
+    app.dispose()
+  }
+})
 
 test('iOS checks the header and a disjoint seek on the same anonymous URL, then reuses only a recent proof', async () => {
   let now = Date.now()

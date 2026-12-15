@@ -7,6 +7,8 @@ import { unzipSync } from 'fflate'
 export function decode(code) {
   if (!Number.isInteger(code) || code < -999 || code > 999) return
   const n = -code
+  if (n >= 310 && n <= 317) return { issue: 937, http: 403, phase: 'continuation', renewed: n >= 314,
+    format: ['unknown', 'aac', 'opus', 'mp4'][(n - 310) % 4] }
   if (600 <= n && n < 632) {
     const mask = (n - 600) % 16
     return { issue: n < 616 ? 923 : 920, mp4Candidate: !!(mask & 1), audioAllowed: !!(mask & 2),

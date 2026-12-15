@@ -60,7 +60,8 @@ async function request(url, start, end, phase, size) {
   }
   if (status !== 206) {
     if (phase === 'prefix' && status >= 300) {
-      stopped = !(platform === 'ios' && status === 403) && ![404, 408, 410, 416, 500, 502, 503, 504].includes(status)
+      const renewable = status === 403 && (platform === 'ios' || platform === 'android' && start === 888832 && prefix?.status === 206)
+      stopped = !renewable && ![404, 408, 410, 416, 500, 502, 503, 504].includes(status)
       return { status, media: Buffer.alloc(0) }
     }
     stop()
@@ -121,26 +122,29 @@ const app = host(async call => {
     const expanded = call.headers.Range === 'bytes=0-131071'
     // An alternate after a failed container check must start with
     // another URL found in this exact player response.
-    if (!expanded && prefix && sourceFormat(player, selected, call.url)) hops = []
-    const file = sourceFormat(player, selected, call.url, hops)
     const seek = /^bytes=([1-9]\d*)-(\d+)$/.exec(call.headers.Range)
     const start = Number(seek?.[1] || 0)
     const ios = platform === 'ios'
-    if (seek && (platform === 'macos' || start > 262144 || start % 4096 || Number(seek[2]) !== start + 4095 ||
-        ios && (!prefix || app.calls.at(-2)?.url !== call.url))) stop()
+    const window = platform === 'android' && start === 888832
+    const follow = expanded || window || ios && seek
+    if (follow && (prefix?.status !== 206 || app.calls.at(-2)?.url !== call.url)) stop()
+    if (!follow && prefix && sourceFormat(player, selected, call.url)) hops = []
+    const file = sourceFormat(player, selected, call.url, hops)
+    const end = window ? Math.min(prefix.total - 1, start + 262143) : expanded ? 131071 : start + 4095
+    if (seek && (platform === 'macos' || !window && start > 262144 || window && prefix.total <= 1048576 ||
+        start % 4096 || Number(seek[2]) !== end)) stop()
     if (ios && (call.headers.Accept !== '*/*' || call.headers['Accept-Encoding'] !== 'identity' ||
         call.headers['Icy-MetaData'] !== '1')) stop()
     if (!file || call.method !== 'GET' || call.cookies !== false || call.redirect !== 'manual' ||
         call.userAgent !== (platform === 'android' ? 'Coda Android' : undefined) ||
         Object.keys(call.headers).length !== (ios ? 4 : 1) || !expanded && !seek && call.headers.Range !== 'bytes=0-4095' ||
         platform === 'macos' && !/^(application|video)\/mp4/.test(file.mimeType) ||
-        ios && !/^(audio|application|video)\/mp4/.test(file.mimeType) ||
-        expanded && (!prefix || !hops.length && app.calls.at(-2)?.url !== call.url)) stop()
+        ios && !/^(audio|application|video)\/mp4/.test(file.mimeType)) stop()
     prefixes++
     const fields = new URL(call.url).searchParams
     console.log('  offset', start, 'Music', fields.get('c') === 'WEB_REMIX', 'client version', fields.has('cver'), 'playback nonce', fields.has('cpn'))
-    if (!expanded && !(ios && seek)) prefix = undefined
-    const answer = await request(call.url, start, expanded ? 131071 : start + 4095, 'prefix', prefix?.total)
+    if (!follow) prefix = undefined
+    const answer = await request(call.url, start, end, 'prefix', prefix?.total)
     if (redirectCodes.includes(answer.status)) {
       if (!answer.location || hops.length >= 3) stop()
       hops.push({ from: call.url, status: answer.status, location: answer.location })

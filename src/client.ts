@@ -49,6 +49,7 @@ export class Client {
   private hints = new PlayerHints()
   private configs = new PlayerConfigs()
   private players = new Map<string, Entry>()
+  private readonly nonces = new Map<string, { value: string, until: number }>()
   private visitor = ''
   private nextSlot = 0
   private pausedUntil = 0
@@ -76,7 +77,7 @@ export class Client {
     this.visitor = ''
     this.invalidate()
   }
-  invalidate() { this.entries.clear(); this.players.clear(); this.hints.clear() }
+  invalidate() { this.entries.clear(); this.players.clear(); this.hints.clear(); this.nonces.clear() }
 
   async read(path: Read, body: Raw, options: ReadOptions = {}): Promise<Raw> {
     this.check()
@@ -379,8 +380,18 @@ export class Client {
     return result
   }
 
-  playbackNonce() {
-    return this.coda.codec.base64.encode(this.coda.crypto.randomBytes(12), { url: true })
+  playbackNonce(binding?: string, expires = Infinity): string {
+    // A new nonce alone would change Android's URL-based resource identity.
+    // Keep only a digest and the nonce, never an address or a media grant.
+    const key = binding && this.coda.crypto.sha256(binding, 'hex')
+    const prior = key ? this.nonces.get(key) : undefined
+    if (prior && prior.until > Date.now()) return prior.value
+    const value = this.coda.codec.base64.encode(this.coda.crypto.randomBytes(12), { url: true })
+    if (key && /^[\da-f]{64}$/i.test(key)) {
+      this.nonces.set(key, { value, until: Math.min(expires - 60_000, Date.now() + 120_000) })
+      if (this.nonces.size > 8) this.nonces.delete(this.nonces.keys().next().value!)
+    }
+    return value
   }
 
   async report(url: string, cpn = this.playbackNonce(), web = false) {

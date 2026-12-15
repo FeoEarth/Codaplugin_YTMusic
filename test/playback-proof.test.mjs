@@ -131,9 +131,11 @@ for (const format of ['m4a', 'fragmented', 'mp4', 'opus']) {
           return reply('', 302, { Location: target })
         }
         assert.equal(call.url, target)
-        const end = Math.min(media.length - 1, call.headers.Range === 'bytes=0-4095' ? 4095 : 131071)
-        return reply(media.subarray(0, end + 1), 206, { 'Content-Type': mime,
-          'Content-Range': 'bytes 0-' + end + '/' + media.length })
+        const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(call.headers.Range).map(Number)
+        assert.ok(!start && (end === 4095 || end === 131071) ||
+          start === 888832 && end === Math.min(media.length - 1, 1150975))
+        return reply(media.subarray(start, end + 1), 206, { 'Content-Type': mime,
+          'Content-Range': 'bytes ' + start + '-' + end + '/' + media.length })
       }, { platform: 'android' })
       const prepared = await app.caps['playback.audio@1'].getAudioSource(song, 'higher')
       assert.equal(prepared.format, opus ? 'opus' : 'm4a')

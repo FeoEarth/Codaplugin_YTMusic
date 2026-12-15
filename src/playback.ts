@@ -3,7 +3,7 @@ import { tiers } from './audio'
 import { durationMatches } from './indexed-audio'
 import { canFallback, mediaDelivery } from './media'
 import { fileSignature } from './media-url'
-import { candidates, conflict, needsVideoFile, replacement, resources, type Resource } from './resource'
+import { candidates, conflict, needsVideoFile, renewedAlternatives, replacement, resources, type Resource } from './resource'
 import { Issue } from './delivery'
 import type { Client } from './client'
 import { type Shape, build, exportedIssue, formatOf, labelPath, route } from './playback-trace'
@@ -289,6 +289,11 @@ export function playback(api: Client, verify?: Verification): Capabilities {
         }
         pool = pool.filter(t => !mismatch(song.durationMs, t.source.durationMs))
         if (!pool.length) return unavailable(Issue.Video, path)
+        const usable = pool.filter(t => {
+          const prior = media.previous(resource, t)
+          return !prior || !('issue' in prior) || prior.issue !== Issue.MediaDenied
+        })
+        if (usable.length) pool = usable
         path.eligible = pool.length
         route(api, 'selection', path, formatOf(pool[0].source.format))
         let choice = pool.shift()!
@@ -305,21 +310,29 @@ export function playback(api: Client, verify?: Verification): Capabilities {
         // session and exact rendition before using any of its other files.
         for (let n = 1; 'issue' in result && n < 3 && deadline - Date.now() > 350; n++) {
           const { issue, http } = result
-          // A signed iOS file may have expired early. Ask the same player
-          // once. A denial never switches tiers, accounts or player clients.
-          const refused = ios && !path.renewed && !path.cache && issue === Issue.MediaDenied && http === 403
+          // A first-read Android refusal is final. If the first read worked
+          // but a later range failed, request fresh grants from the same player.
+          const partial = android && path.continuation
+          const refused = (ios || partial) && !path.renewed && !path.cache && issue === Issue.MediaDenied && http === 403
             ? fileSignature(choice.source.url) : undefined
           if (!refused && !canFallback(result)) break
           path.lastIssue = issue
           path.lastHttp = http
           if (!path.renewed && (refused || http === 410 || issue === Issue.Expiry) && choice.itag && deadline - Date.now() > 750) {
             const fresh = await renew(resource, deadline, path, issue, choice.source.format)
-            const same = replacement(resource, choice, fresh)
+            let same = replacement(resource, choice, fresh)
+            const renewed = partial && refused ? renewedAlternatives(resource, choice, fresh)
+              .filter(t => !mismatch(song.durationMs, t.source.durationMs)) : []
             if (refused && fresh.playable.length) {
               const signature = typeof same === 'number' ? undefined : fileSignature(same.source.url)
-              if (same === Issue.Expiry || typeof same !== 'number' && (!signature || signature === refused)) {
-                media.copyDenial(resource, fresh)
-                break
+              const removed = same === Issue.AlternateTrack && renewed.length && !fresh.choices.some(t => t.itag === choice.itag)
+              if (removed || same === Issue.Expiry || typeof same !== 'number' && (!signature || signature === refused)) {
+                media.copyDenial(resource, fresh, renewed)
+                if (!renewed.length) break
+                same = renewed.shift()!
+                path.fallback = true
+                path.downgrade = same.quality !== initial
+                route(api, 'retry', path, formatOf(same.source.format), issue)
               }
             }
             if (typeof same === 'number') {
@@ -329,7 +342,7 @@ export function playback(api: Client, verify?: Verification): Capabilities {
             resource = fresh
             choice = same
             attempted.add(choice.source.url)
-            pool = refused ? [] : alternatives()
+            pool = refused ? renewed : alternatives()
           } else {
             if (refused) break
             if (!pool.length && !path.renewed && api.canUseWeb && needsVideoFile(resource, result) && deadline - Date.now() > 750) {

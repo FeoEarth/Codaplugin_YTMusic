@@ -24,6 +24,11 @@ function seekOffset(size: number) {
   return Math.min(262144, Math.floor(size / 8192) * 4096)
 }
 
+// With the Android reader's verified prefix, this is the first full
+// upstream window that straddles 1 MiB. Test the actual request shape.
+const windowBytes = 256 * 1024
+const continuationStart = 100 * 1024 + 3 * windowBytes
+
 async function checkRange(response: CodaResponse, source: AudioSource, start: number, limit: number, requireTotal: boolean) {
   if (![200, 206].includes(response.status)) return
   const encoding = response.headers.get('Content-Encoding')
@@ -69,10 +74,8 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
   let source = item.source
   const visited = new Set([source.url])
   let etag: string | undefined
-  const read = async (start: number, expanded = false) => {
+  const read = async (start: number, length = 4096) => {
     if (start) path.seekRange = true
-    const length = expanded ? 131072 : 4096
-    if (expanded) path.expanded = true
     for (;;) {
       api.check()
       path.reads = Number(path.reads || 0) + 1
@@ -83,15 +86,16 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
       const rejected = { issue: Issue.MediaRedirect, http: response.status }
       if (response.redirected) return rejected
       if (!redirectCodes.includes(response.status)) {
-        if (ios) {
+        if (ios && response.status !== 206) return
+        if ((ios || android) && response.status === 206) {
           const tag = response.headers.get('ETag')
-          if (response.status !== 206 || etag && tag !== etag) return
+          if (etag && tag !== etag) return
           if (tag?.startsWith('"')) etag = tag
         }
         return checkRange(response, source, start, length, android || ios)
       }
       // A seek must work on the very address whose header we inspected.
-      if (ios && start) return rejected
+      if (ios && start || path.continuation) return rejected
       // No automatic following, account headers, or re-signing. A fresh
       // bridge request checks host grants again. Share the hop budget
       // across both reads, alternate formats and same-track renewal.
@@ -114,9 +118,11 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
     if (!first) return invalid()
     if ('issue' in first) return first
     const finish = async (size?: number, inspected = false): Promise<Result> => {
-      const offset = ios && size ? seekOffset(size) : 0
-      if (offset) {
-        const seek = await read(offset)
+      const window = android && size != null && size > 1024 * 1024
+      const offset = window ? continuationStart : ios && size ? seekOffset(size) : 0
+      if (offset && size) {
+        if (window) path.continuation = true
+        const seek = await read(offset, window ? Math.min(windowBytes, size - offset) : 4096)
         api.check()
         if (seek && 'issue' in seek) return seek
         if (!seek || seek.size !== size || seek.inspect && !inspected) return invalid()
@@ -139,7 +145,8 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
     }
     let layout = inspectMP4(first.bytes)
     if (layout === 'more' && first.size && first.size > first.bytes.length && deadline - Date.now() > 350) {
-      const next = await read(0, true)
+      path.expanded = true
+      const next = await read(0, 131072)
       api.check()
       if (next && 'issue' in next) return next
       if (!next || next.size !== first.size || !first.bytes.every((v, i) => v === next.bytes[i])) return invalid()
@@ -181,9 +188,17 @@ const stale = { issue: Issue.Expiry, http: 0 } as const
 export function mediaDelivery(api: Client) {
   const ios = api.coda.device.platform === 'ios'
   const recent = new WeakMap<Resource, Checks>()
-  function copyDenial(from: Resource, to: Resource) {
+  function copyDenial(from: Resource, to: Resource, renewed: Choice[] = []) {
     const denial = recent.get(from)?.denial
-    if (denial) recent.set(to, { items: new Map(), denial })
+    if (!denial) return
+    const checks: Checks = recent.get(to) ?? { items: new Map() }
+    // A repeated grant must stay refused even if another encoding works.
+    if (!renewed.length) checks.denial = denial
+    else {
+      const held = { ...denial, until: Date.now() + 10_000 }
+      for (const choice of to.choices) if (!renewed.includes(choice)) checks.items.set(choice, held)
+    }
+    recent.set(to, checks)
   }
   function previous(resource: Resource, choice: Choice) {
     const checks = recent.get(resource)
@@ -201,6 +216,7 @@ export function mediaDelivery(api: Client) {
     path.tier = tiers.indexOf(choice.quality) + 1
     path.native = !!choice.native
     path.seekRange = false
+    delete path.continuation
     delete path.mediaHttp
     const pending = checks.items.get(choice)
     for (let n = 0; pending && !pending.result && pending.until > Date.now() &&
@@ -216,8 +232,10 @@ export function mediaDelivery(api: Client) {
       return cached
     }
     delete path.cache
-    const nonce = api.playbackNonce()
     const version = api.playerConfig(data).clientVersion
+    const binding = String(api.coda.device.platform) === 'android' && choice.context?.addNonce && !resource.web
+      ? JSON.stringify([resource.id, resource.account, resource.plan, version, choice.trackId, choice.source.url]) : undefined
+    const nonce = api.playbackNonce(binding, expiresAt(resource, choice))
     const current = resource.web ? { source: choice.source } : prepare(choice, nonce, version)
     // Apple's net bridge buffers the reply. Avoid speculative range reads
     // on unbounded streams. Generic MP4s always need track inspection.
@@ -227,7 +245,8 @@ export function mediaDelivery(api: Client) {
     try {
       const result = await probe(api, current, deadline, path, data.streamingData)
       api.check()
-      const proof: Shape = { redirects: path.redirects || 0, mediaHttp: 'issue' in result ? result.http : path.mediaHttp || 0, seekRange: path.seekRange, videoTrack: !!path.videoTrack }
+      const proof: Shape = { redirects: path.redirects || 0, mediaHttp: 'issue' in result ? result.http : path.mediaHttp || 0,
+        seekRange: path.seekRange, continuation: !!path.continuation, videoTrack: !!path.videoTrack }
       if ('issue' in result && result.issue === Issue.MediaDenied) {
         // Apply an explicit refusal across this response, even if the
         // request was slower than another caller's format check.

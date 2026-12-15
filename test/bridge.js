@@ -2,6 +2,8 @@
 const android = setup.device.platform === 'android'
 const ios = setup.device.platform === 'ios'
 const iosReads = []
+const androidReads = []
+const nativeSize = android ? '1500000' : '1000000'
 const importing = testVariant === 'import'
 let dispatch, registration
 let id = 0
@@ -79,10 +81,12 @@ function asyncBridge(name, key, args) {
       return
     }
     if (init.url.startsWith('https://native.googlevideo.com/')) {
-      if (!android || init.cookies || init.redirect !== 'manual' || init.headers.Range !== 'bytes=262144-266239' ||
+      const window = init.headers.Range === 'bytes=888832-1150975'
+      if (!android || init.cookies || init.redirect !== 'manual' || !window && init.headers.Range !== 'bytes=262144-266239' ||
           Object.keys(init.headers).length !== 1 || init.userAgent !== 'Coda Android') throw Error('native range')
-      const headers = { 'content-range': 'bytes 262144-266239/1000000' }
-      Promise.resolve().then(() => turn('reply', [key, true, { status: 206, headers, body: 'A'.repeat(5462) + '==' }]))
+      androidReads.push(init.headers.Range)
+      const headers = { 'content-range': init.headers.Range.replace('=', ' ') + '/' + nativeSize }
+      Promise.resolve().then(() => turn('reply', [key, true, { status: 206, headers, body: 'A'.repeat(window ? 349526 : 5462) + '==' }]))
       return
     }
     if (/^https:\/\/(test|edge)\.googlevideo\.com\/videoplayback\?/.test(init.url)) {
@@ -123,11 +127,11 @@ function asyncBridge(name, key, args) {
     } else if (finiteVideo && init.url.includes('/player?') && body.videoId === 'e1234567890') {
       nativeLoads++
       const url = 'https://native.googlevideo.com/videoplayback?id=sample&expire=4102444800&mime=audio%2Fmp4' +
-        '&itag=140&sparams=id,itag,expire,mime,clen,dur,lmt&clen=1000000&dur=60.000&lmt=1780000000000000&c=WEB_REMIX&n=abcdefghijklmnopqr'
+        '&itag=140&sparams=id,itag,expire,mime,clen,dur,lmt&clen=' + nativeSize + '&dur=60.000&lmt=1780000000000000&c=WEB_REMIX&n=abcdefghijklmnopqr'
       response = { playabilityStatus: { status: 'OK' }, videoDetails: { videoId: body.videoId, lengthSeconds: '60' },
         streamingData: { adaptiveFormats: [{
           signatureCipher: 'url=' + encodeURIComponent(url) + '&sp=sig&s=' + encodeURIComponent(sampleEnvelope.wire),
-          mimeType: 'audio/mp4; codecs="mp4a.40.2"', itag: 140, contentLength: '1000000', approxDurationMs: '60000',
+          mimeType: 'audio/mp4; codecs="mp4a.40.2"', itag: 140, contentLength: nativeSize, approxDurationMs: '60000',
           initRange: { start: '0', end: '722' }, indexRange: { start: '723', end: '1102' }, lastModified: '1780000000000000',
           audioSampleRate: '44100', audioChannels: 2, audioQuality: 'AUDIO_QUALITY_MEDIUM', bitrate: 128000
         }] } }
@@ -290,11 +294,13 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     blockedPlayer = false
     finiteVideo = true
     const native = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'e1234567890', durationMs: 60000 }, 'higher'])
-    if (native.format !== 'm4a' || native.durationMs !== 60000 || native.size !== 1000000 ||
+    if (native.format !== 'm4a' || native.durationMs !== 60000 || native.size !== Number(nativeSize) ||
         !native.url.startsWith('https://native.') || !native.url.includes('&n=f6FCi5s67ARMHK&sig=')) throw Error('native AAC')
     if (native.boundedRanges !== (android ? true : undefined)) throw Error('unexpected Android transport')
     await invoke('playback.audio@1', 'getAudioSource', [{ id: 'e1234567890', durationMs: 60000, refreshAudio: true }, 'higher'])
     if (nativeLoads !== (android ? 2 : 1)) throw Error('host refresh scope')
+    if (android && androidReads.join(',') !== 'bytes=262144-266239,bytes=888832-1150975,bytes=262144-266239,bytes=888832-1150975')
+      throw Error('Android continuation and refresh')
     if (ios && iosReads.join(',') !== 'bytes=0-4095,bytes=262144-266239') throw Error('iOS header, seek or reuse')
     const single = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'd1234567891' }, 'higher'])
     if (!single.url.startsWith('https://edge.') || !single.url.endsWith('&redirect_counter=1') ||
