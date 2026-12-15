@@ -1,4 +1,4 @@
-# 1.2.7 H 原生音频与宿主边界
+# 1.2.7 I 原生音频与宿主边界
 
 本次只交付独立插件。Android 源码、资源、构建配置、签名和插件协议均未修改，没有生成宿主 APK。实际出声仍待验收，见[验证记录](VERIFICATION.md)。安装后无需重新登录或增加新的域名权限。
 
@@ -26,6 +26,14 @@ Windows 没有本次可核对的宿主源码或二进制。插件不据平台名
 5. 同一响应和选档只复用完成的检查，最多 10 秒。并发跟随者最多等 400 毫秒。取流检查共用 6.5 秒预算。仅在 200 或 206 的字节或容器无效时，最多再试一种独立编码或同编码的另一档文件标识，随后可检查一个备用 MP4。要求同视频、同语言、同音轨、同档位、同动态范围。不会把另一首歌当作重试结果。
 6. 预读收到 HTTP 410 或等待期间过期，可在交付前移除这份响应、重新向 Music 查询一次，重新验证身份和所有播放条件。要求原视频、内容类型、itag、语言、音轨、DRC、编码、档位、时长和大小一致，避免把换曲或换语言当成续址。401、403、429、权限拒绝和认证挑战不会触发续址。上报只响应宿主的真实 `start` 事件。
 7. 宿主拿到资源后负责播放器、队列和缓存。插件没有正在播放的字节流、系统音频焦点或暂停、切网、拖动回调。已有的预取与跨平台匹配仍由宿主调度，插件不猜测下一首，不会在播放失败后静默替换视频 ID。
+
+## CDN 重定向与宿主核验
+
+候选 H 让宿主对所有请求使用 `redirect: 'error'`。在可核对的 [Android PluginHttp](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginHttp.kt#L119-L138) 中，带 `Location` 的 302 会在「重定向授权」阶段失败。网络权限已经开放也会走到这里。
+
+候选 I 仅在匿名媒体 GET 使用 `manual`。插件读取 301、302、303、307、308 的目标，只接受 `*.googlevideo.com` 的 HTTPS `/videoplayback` 文件。初始地址和每个目标都须有签名，签名字段列表必须包含相同的文件 ID、itag、MIME 和有效期。核对时长、字节数、音轨标签、DRC 等描述。拒绝重复身份字段、跨域、过期、切片、清单、SABR、循环和宿主已经自动跟随的响应。每次 GET 通过宿主重新授权，只带原来的 Range，不携带登录头或 Cookie。最多跟随三次，共享原时间预算。服务给出的目标地址保持原样，不重新变换 `n` 或追加参数。最终通过字节检查的那个地址用于后续补读、缓存及宿主交付。补读也发生重定向时仍要求相同总长和相同起始字节。
+
+[Android 插件取流](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginAudio.kt#L196-L215) 可能在桥接完成后独立执行 [OfficialAudioProbe](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/OfficialAudio.kt#L464-L575)。这个路径需要独立读取、可确定的媒体总长、可解析的音轨和实际时长。206 若没有明确总长，插件声明的 `size` 无法补足这一读取条件。候选 I 会尝试同档同轨的其他文件。原声、默认音轨和 DRC 优先级不变，同档优先大小及时长均已知的独立 AAC，保留 Opus。实际码率和音质标题随文件更新。此调整用于改善设备兼容性，真机日志没有给出那次 `lx.verify.fail` 的具体原因或编码。
 
 ## MP4 的实际交付
 

@@ -32,6 +32,7 @@ const errors: Record<Issue, [string, string?]> = {
   [Issue.MediaDenied]: ['no-stream', 'media-denied'],
   [Issue.MediaTransport]: ['network', 'media-transport'],
   [Issue.MediaStatus]: ['no-stream', 'media-status'],
+  [Issue.MediaRedirect]: ['no-stream', 'media-redirect'],
   [Issue.MediaBytes]: ['no-stream', 'media-bytes'],
   [Issue.AudioUnconfirmed]: ['no-stream', 'player-unconfirmed'],
   [Issue.VideoTrack]: ['no-stream', 'player-video-track'], [Issue.Inspect]: ['no-stream', 'player-inspect']

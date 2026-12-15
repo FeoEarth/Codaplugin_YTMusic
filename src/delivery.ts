@@ -1,3 +1,4 @@
+import { boundFile, mediaFields, mediaURL, signaturePattern } from './media-url'
 import { envelope } from './envelope'
 import { mediaSignature, supportedPlayer } from './media-signature'
 import { normalizeMediaN } from './media-n'
@@ -14,7 +15,7 @@ export const enum Issue {
   Codec = 927, UnsafeUrl = 928, Expiry = 929, AlternateTrack = 930,
   Headers = 931, GuestPermission = 932, MusicPermission = 933, AudioUnconfirmed = 934,
   InvalidEnvelope = 935, MediaPermission = 936, MediaDenied = 937, MediaTransport = 938,
-  MediaStatus = 939, MediaBytes = 940, VideoTrack = 941, Inspect = 942
+  MediaStatus = 939, MediaBytes = 940, VideoTrack = 941, Inspect = 942, MediaRedirect = 948
 }
 
 export function count(value: unknown) {
@@ -49,7 +50,6 @@ export function fileIssue(f: Raw) {
 export type MediaContext = { addVersion: boolean, addNonce: boolean, normalizedN?: boolean }
 type Address = { context?: MediaContext, url: string, expires?: number, signed: boolean, signedAudio: boolean,
   signedFile: boolean, boundMedia: boolean, unsignedN?: boolean, itag?: number, size?: number, unpacked?: boolean }
-const signaturePattern = /^[a-zA-Z0-9_.~-]{1,1024}={0,2}$/
 
 function unpack(f: Raw, raw: unknown, permitted: boolean, signatureTimestamp?: number): Address | Issue {
   const form = envelope(raw)
@@ -119,25 +119,11 @@ export function address(f: Raw, media: Raw, permitted = false, signatureTimestam
   return result
 }
 
-export function mediaURL(url: string) {
-  return url.length <= 16384 &&
-    /^https:\/\/(?:[a-z0-9-]+\.)+googlevideo\.com\/videoplayback\?[^"'\s#\\\x00-\x1f\x7f]+$/i.test(url)
-}
-
 function validate(f: Raw, url: unknown): (Address & { signature?: string, signatureName: string }) | Issue {
   if (!url) return Issue.MissingUrl
   if (typeof url !== 'string' || !mediaURL(url)) return Issue.UnsafeUrl
-  const fields = new Map<string, string>()
-  try {
-    for (const part of url.slice(url.indexOf('?') + 1).split('&')) {
-      const cut = part.indexOf('=')
-      const key = decodeURIComponent(cut < 0 ? part : part.slice(0, cut))
-      if (!['s', 'sig', 'signature', 'expire', 'mime', 'live', 'source', 'itag', 'id', 'sparams', 'lsparams',
-        'c', 'cpn', 'cver', 'n', 'sabr', 'ump', 'sq', 'range', 'otf', 'clen'].includes(key)) continue
-      if (fields.has(key)) return key === 'expire' ? Issue.Expiry : Issue.UnsafeUrl
-      fields.set(key, cut < 0 ? '' : decodeURIComponent(part.slice(cut + 1)))
-    }
-  } catch { return Issue.UnsafeUrl }
+  const fields = mediaFields(url)
+  if (!fields || fields === 'expire') return fields === 'expire' ? Issue.Expiry : Issue.UnsafeUrl
   if (fields.has('s')) return fields.get('s') ? Issue.Cipher : Issue.InvalidEnvelope
   if (fields.has('sig') && fields.has('signature')) return Issue.InvalidEnvelope
   const signature = fields.get('sig') ?? fields.get('signature')
@@ -161,8 +147,7 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
   if (fields.has('itag') && (!itag || itag > 0x7fffffff || declared && itag !== declared)) return Issue.UnsafeUrl
   if (fields.has('clen') && (!size || f.contentLength != null && size !== metric(f.contentLength))) return Issue.UnsafeUrl
   const covered = fields.get('sparams')?.split(',')
-  const boundMedia = !!(f.itag && expires && covered &&
-    ['id', 'itag', 'mime', 'expire'].every(key => fields.get(key) && covered.includes(key)))
+  const boundMedia = !!(f.itag && expires && boundFile(fields))
   // Add only missing playback context to a Music URL. Both signatures
   // can protect fields, even ones the service left empty or omitted.
   const local = fields.get('lsparams')?.split(',')

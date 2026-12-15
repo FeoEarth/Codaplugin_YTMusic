@@ -27,7 +27,7 @@ export function decode(code) {
       format: ['unknown', 'aac', 'opus', 'mp4'][n % 10 % 4],
       fallback: n % 10 >= 4, phase: 'media' }
   }
-  if (900 <= code && code <= 942) return { issue: code }
+  if (code === 948 || 900 <= code && code <= 942) return { issue: code }
 }
 
 // The Android text export omits JSON fields. Accept only the known

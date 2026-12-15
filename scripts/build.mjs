@@ -20,7 +20,7 @@ function revision() {
   return head
 }
 const commit = candidate ? revision() : undefined
-const series = 'H'
+const series = 'I'
 const buildId = commit ? series + '-' + commit.slice(0, 12) : ''
 async function bundle(entry, path, variant) {
   const output = await build({

@@ -1,5 +1,6 @@
 // Development-only checks. The guest transport and signed URL stay outside
 // the decoder. FFmpeg sees one temporary loopback path, never a media URL.
+import { mediaURL as isMediaURL, redirectCodes, redirectTarget } from '../src/media-url.ts'
 import { normalizeMediaN } from '../src/media-n.ts'
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
@@ -18,13 +19,27 @@ const hash = bytes => createHash('sha256').update(bytes).digest()
 export class ProofError extends Error {}
 
 export function mediaURL(url) {
-  return typeof url === 'string' && url.length <= 16384 &&
-    /^https:\/\/(?:[a-z0-9-]+\.)+googlevideo\.com\/videoplayback\?[^"'\\\s#\x00-\x1f\x7f]+$/i.test(url)
+  return typeof url === 'string' && isMediaURL(url)
 }
 
-// Match the exact URL bytes supplied by this player response. The plugin
-// may append a completed signature and its per-delivery client context.
-export function sourceFormat(player, id, url) {
+// The first request must match the player. Accept only a continuous,
+// observed sequence of Location responses ending at the exact media URL.
+export function sourceFormat(player, id, url, hops = []) {
+  if (hops.length > 3) return
+  if (hops.length) {
+    const original = hops[0].from
+    if (!mediaURL(original)) return
+    const seen = new Set([original])
+    let current = original
+    for (const { from, status, location } of hops) {
+      if (from !== current || !redirectCodes.includes(status)) return
+      current = redirectTarget(original, current, location)
+      if (!current || seen.has(current)) return
+      seen.add(current)
+    }
+    if (current !== url) return
+    url = original
+  }
   if (!mediaURL(url) || !/^[\w-]{11}$/.test(id) || player?.videoDetails?.videoId !== id ||
       player.playabilityStatus?.status !== 'OK') return
   const grant = player.playabilityStatus.audioOnlyPlayability
@@ -69,8 +84,8 @@ export function rangeBytes({ status, contentRange, media }, start, end, size) {
   return total
 }
 
-export function fullMetadata(song, player, track, size) {
-  const f = sourceFormat(player, song.id, track.url)
+export function fullMetadata(song, player, track, size, hops = []) {
+  const f = sourceFormat(player, song.id, track.url, hops)
   const ms = Number(player?.videoDetails?.lengthSeconds) * 1000
   const duration = Number(f?.approxDurationMs ?? track.durationMs ?? ms)
   const mime = f?.mimeType?.split(';')[0].trim().toLowerCase()

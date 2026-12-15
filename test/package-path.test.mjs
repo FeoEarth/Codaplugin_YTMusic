@@ -13,8 +13,8 @@ import { skippableAds } from './ad-fixture.mjs'
 import { testEnvelope } from './envelope.mjs'
 import { fixture } from './mp4-fixture.mjs'
 
-const candidate = manifest.version.includes('-h.')
-const build = candidate ? 'H-' + manifest.version.split('.').at(-1) : 'local'
+const candidate = manifest.version.includes('-i.')
+const build = candidate ? 'I-' + manifest.version.split('.').at(-1) : 'local'
 const song = { id: 'abcdefghijk' }
 const allowed = { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: {
   audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
@@ -44,7 +44,7 @@ const skip = !spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'ut
   'FFmpeg encoder unavailable'
 function part(bytes, request, type = 'application/mp4') {
   assert.equal(request.cookies, false)
-  assert.equal(request.redirect, 'error')
+  assert.equal(request.redirect, 'manual')
   assert.deepEqual(Object.keys(request.headers), ['Range'])
   const end = Math.min(request.headers.Range === 'bytes=0-4095' ? 4095 : 131071, bytes.length - 1)
   return reply(bytes.subarray(0, end + 1), 206, {
@@ -205,7 +205,7 @@ const mediaVectors = [
   ['ABCDEFGHIJKLMNOPQRST', 's9n2vZ86AnsU-65h']
 ]
 
-test('H normalizes a single unsigned Music n parameter before returning the descriptor', async () => {
+test('the installed entry normalizes a single unsigned Music n parameter before returning the descriptor', async () => {
   for (const [input, expected] of mediaVectors) {
     const query = '&c=WEB_REMIX&opaque=x%2By%3D&n=' + input + '&lsig=private&lsparams=opaque'
     const track = { ...aac, url: aac.url.replace('&sig=', query + '&sig=') }
@@ -229,7 +229,7 @@ test('H normalizes a single unsigned Music n parameter before returning the desc
   }
 })
 
-test('G and H process the same file without replay after 403, only H resolves the n component', async () => {
+test('G and the current entry do not replay a 403, only the current entry resolves the n component', async () => {
   const track = { ...aac, url: aac.url + '&c=WEB_REMIX&n=abcdefghijklmnopqr' }
   const data = response([track], [mixed], skippableAds())
   for (const variant of ['legacyG', 'web']) {
@@ -436,6 +436,7 @@ test('Android export decoder keeps just the permitted delivery evidence', () => 
   assert.equal(decode(-620).issue, 920)
   assert.equal(decode(-737).issue, 939)
   assert.equal(decode(-999), undefined)
+  assert.deepEqual(decode(948), { issue: 948 })
   clean(result)
   const text = 'elapsedMs=31 trace=private youtube-music · 0 · playback.audio@1.getAudioSource · '
   const actual = summarize(Buffer.from([text + '网络传输 · Done · 完成 · private.googlevideo.com · HTTP 403',
@@ -459,4 +460,110 @@ test('one distinct rendition of the same codec can recover a corrupt read, with 
   assert.equal(app.calls.length, 3)
   assert.equal((await tiers(app))[0].title, picked.title)
   clean(app.logs)
+})
+
+test('H stops at Android redirect authorization, I preserves the selected AAC or Opus under the same 302', async () => {
+  for (const [file, format, oldCode] of [[aac, 'm4a', -521], [opus, 'opus', -522]]) {
+    const track = { ...file, url: file.url.replace('&sig=', '&c=WEB_REMIX&n=abcdefghijklmnopqr&sig=') }
+    const data = response([wrappedTrack(track)], [mixed], skippableAds())
+    for (const variant of ['legacyH', 'web']) {
+      let first, target
+      const app = run(data, c => {
+        if (first) return c.url === target ? prefix(format) : reply('', 403)
+        first = c.url
+        target = first.replace('test.', 'edge.') + '&redirect_counter=1'
+        if (c.redirect === 'error') throw { code: 'network' } // PluginHttp.kt
+        return reply('', 302, { Location: target })
+      }, { variant })
+      if (variant === 'legacyH') {
+        await assert.rejects(source(app), e => e.details.issue === 938 && e.details.code === oldCode)
+        assert.equal(app.calls.length, 2)
+      } else {
+        const result = await source(app)
+        assert.equal(result.format, format)
+        assert.equal(result.url, target)
+        assert.equal(app.calls.length, 3)
+        assert.equal(app.calls.at(-1).url, result.url)
+        assert.equal(JSON.parse(paths(app).at(-1)[6]).reads, 2)
+      }
+      assert.equal(new URL(first).searchParams.get('n'), 'f6FCi5s67ARMHK')
+      clean(app.logs)
+    }
+  }
+})
+
+test('only approved redirect statuses can move a media prefix and the hop count is bounded', async () => {
+  for (const [status, path] of [[301, '?'], [303, '/videoplayback?'], [308, 'videoplayback?']]) {
+    const app = run(response([aac]), c => c.url === aac.url ?
+      reply('', status, { Location: path + aac.url.split('?')[1] + '&rn=2' }) : prefix())
+    assert.equal((await source(app)).url, aac.url + '&rn=2')
+    assert.equal(app.calls.length, 3)
+  }
+  for (const loop of [false, true]) {
+    let count = 0
+    const app = run(response([aac, opus]), c => reply('', 302, { Location: loop ? c.url : c.url + '&hop=' + (++count) }))
+    await assert.rejects(source(app), e => e.details.issue === 948)
+    assert.equal(app.calls.length, loop ? 2 : 5)
+    clean(app.logs)
+  }
+  for (const status of [300, 304, 305, 306]) {
+    const app = run(response([aac]), () => reply('', status, { Location: aac.url + '&rn=2' }))
+    await assert.rejects(source(app), e => e.details.issue === 939)
+    assert.equal(app.calls.length, 2)
+  }
+})
+
+test('an untrusted Location, switched track, downgraded signature or protocol is never fetched, logged or delivered', async () => {
+  const edge = aac.url.replace('test.', 'edge.')
+  const base = edge.split('?')[0]
+  for (const location of [
+    null, '', 'https://accounts.google.com/ServiceLogin', 'http:' + edge.slice(6), '//example.com/' + edge,
+    edge.replace('.com/', '.com.evil/'), edge.replace('edge.', 'private@edge.'), edge.replace('.com/', '.com:80/'),
+    edge.replace('edge.', '-edge.'), edge.replace('edge.', 'a'.repeat(64) + '.'),
+    edge.replace('videoplayback', 'manifest'), edge + '#private', edge + '\r\nprivate', edge + ', ' + edge,
+    edge.replace('id=private', 'id=other'), edge.replace('itag=140', 'itag=141'),
+    edge.replace('audio%2Fmp4', 'video%2Fmp4'), edge.replace('4102444800', '4102444700'),
+    edge.replace('id,expire,itag,mime', 'expire,itag,mime'), edge.split('&sig=')[0],
+    edge + '&%69d=private', edge + '&s=private', edge + '&sabr=1', edge + '&ump=1', edge + '&range=1-3',
+    edge + '&sq=1', edge + '&live=1', edge + '&otf=1', edge + '&xtags=lang%3Dfr',
+    edge + '&drc=1', edge + '&clen=30', edge + '&dur=10', edge + '&%ff=invalid', base
+  ]) {
+    const app = run(response([aac], [mixed]), () => reply('private', 302, { Location: location }))
+    await assert.rejects(source(app), e => {
+      assert.equal(e.details.issue, 948)
+      assert.equal(e.details.structure.mediaHttp, 302)
+      clean([app.logs, e.message, e.details])
+      return true
+    })
+    assert.equal(app.calls.length, 2)
+  }
+  for (const field of ['serverAbrStreamingUrl', 'hlsManifestUrl', 'dashManifestUrl']) {
+    const data = response([aac])
+    data.streamingData[field] = edge
+    const app = run(data, () => reply('', 302, { Location: edge }))
+    await assert.rejects(source(app), e => e.details.issue === 948)
+    assert.equal(app.calls.length, 2)
+  }
+})
+
+test('an enlarged MP4 read can move to a validated edge only if the file prefix still matches', { skip }, async () => {
+  const bytes = fixture('audio')
+  const at = bytes.indexOf('moov') - 4
+  const free = Buffer.alloc(4096)
+  free.writeUInt32BE(free.length)
+  free.write('free', 4)
+  const padded = Buffer.concat([bytes.subarray(0, at), free, bytes.subarray(at)])
+  const target = mp4.url.replace('test.', 'edge.')
+  for (const changed of [false, true]) {
+    const app = run(response([], [mp4]), c => {
+      if (c.headers.Range === 'bytes=0-4095') return part(padded, c)
+      if (c.url !== target) return reply('', 302, { Location: target })
+      const out = Buffer.from(padded)
+      if (changed) out[500]++
+      return part(out, c)
+    })
+    if (changed) await assert.rejects(source(app), e => e.details.issue === 940)
+    else assert.equal((await source(app)).url, target)
+    assert.deepEqual(app.calls.slice(1).map(c => c.headers.Range), ['bytes=0-4095', 'bytes=0-131071', 'bytes=0-131071'])
+  }
 })

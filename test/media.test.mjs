@@ -49,7 +49,7 @@ test('Android verifies the exact selected URL once, with the player version, an 
   assert.deepEqual({ ...media.headers }, { Range: 'bytes=0-4095' })
   assert.ok(media.timeout > 0 && media.timeout <= 3500)
   assert.equal(media.cookies, false)
-  assert.equal(media.redirect, 'error')
+  assert.equal(media.redirect, 'manual')
   assert.ok(!media.body && !media.json && !media.query && !item.context && !item.cpn)
   await start(app)
   await start(app)
@@ -180,7 +180,7 @@ test('a validated Content-Range supplies missing file size without mistaking chu
   const app = appFor(() => prefix(), [track])
   assert.equal((await source(app)).size, 50000)
   const unknown = appFor(() => ({ ...prefix(), headers: { get: key => key === 'Content-Range' ? 'bytes 0-4095/*' : null } }), [track])
-  assert.equal((await source(unknown)).size, undefined)
+  await assert.rejects(source(unknown), e => e.details.issue === 940)
   for (const total of ['11', '0', '9007199254740992']) {
     const invalid = appFor(() => ({ ...prefix(), headers: { get: key => key === 'Content-Range' ? 'bytes 0-4095/' + total : null } }), [track])
     await assert.rejects(source(invalid), e => e.details.code === 940)
@@ -203,4 +203,90 @@ test('a faster track cannot silently change the default language on selection or
   assert.equal((await source(same)).format, 'opus')
   assert.equal(same.calls.length, 3)
   safe(same)
+})
+
+test('Android prefers documented AAC in tier and can recover a missing HTTP total with the original Opus track', async () => {
+  const tracks = [opus, aac].map(f => ({ ...f, approxDurationMs: '60000' }))
+  const selected = appFor(() => prefix(), tracks)
+  const item = await source(selected)
+  assert.equal(item.format, 'm4a')
+  assert.equal(item.bitrate, 128000)
+  assert.equal(item.quality, 'higher')
+  assert.match((await tiers(selected))[0].title, /^AAC 128/)
+  assert.equal(selected.calls.length, 2)
+  const fallback = appFor(c => c.url.startsWith(opus.url) ? prefix('opus') :
+    { ...prefix(), headers: { get: key => key === 'Content-Range' ? 'bytes 0-4095/*' : null } }, tracks)
+  const alternate = await source(fallback)
+  assert.equal(alternate.format, 'opus')
+  assert.equal(alternate.bitrate, 150000)
+  assert.match((await tiers(fallback))[0].title, /^Opus 150/)
+  assert.equal(fallback.calls.length, 3)
+  const high = appFor(() => prefix('opus'), [{ ...tracks[0], bitrate: 260000 }, tracks[1]])
+  assert.equal((await high.caps['playback.audio@1'].getAudioSource(song, 'exhigh')).format, 'opus')
+  const drc = appFor(() => prefix('opus'), [tracks[0], { ...tracks[1], isDrc: true }])
+  assert.equal((await source(drc)).format, 'opus')
+  assert.equal(drc.calls.length, 2)
+})
+
+test('each CDN hop has a new isolated grant, correct range and one final cached URL, including signed-in sessions', async () => {
+  const redirected = aac.url.replace('media.', 'edge.').replace('private-lsig', 'edge-lsig') + '&redirect_counter=1'
+  const final = redirected.replace('edge.', 'end.').replace('private%2Bopaque', 'private%2Froute')
+  const app = appFor(c => c.url === final ? prefix() :
+    reply('private', c.url === redirected ? 307 : 302, { Location: c.url === redirected ? final.slice(6) : redirected }))
+  await app.caps['auth@1'].restoreSession(session)
+  assert.equal((await source(app)).url, final)
+  assert.equal((await source(app)).url, final)
+  assert.equal(app.calls.length, 4)
+  const [player, initial, ...followed] = app.calls
+  assert.equal(player.redirect, 'error')
+  assert.ok(player.headers.Authorization)
+  assert.deepEqual(followed.map(c => c.url), [redirected, final])
+  for (const call of app.calls.slice(1)) {
+    assert.equal(call.redirect, 'manual')
+    assert.equal(call.method, 'GET')
+    assert.equal(call.cookies, false)
+    assert.equal(call.userAgent, 'Coda Android')
+    assert.deepEqual({ ...call.headers }, { Range: 'bytes=0-4095' })
+    assert.equal(call.body, undefined)
+  }
+  assert.equal(app.logs.filter(row => row[2] === 'redirect').length, 2)
+  assert.equal(JSON.parse(app.logs.at(-1)[6]).redirects, 2)
+  await start(app)
+  const stat = app.calls.at(-1)
+  assert.equal(stat.redirect, 'error')
+  assert.equal(stat.query.cpn, new URL(initial.url).searchParams.get('cpn'))
+  safe(app)
+})
+
+test('CDN edge refusals, permission denial, rate limits and hidden redirects cannot select another format or start a report', async () => {
+  for (const [issue, answer] of [
+    [936, () => { throw { code: 'permission-denied' } }], [937, () => reply('', 403)],
+    [939, () => reply('', 429)], [948, () => ({ ...prefix('opus'), redirected: true })]
+  ]) {
+    const app = appFor(c => c.url.includes('redirect_counter=1') ? answer() :
+      reply('', 302, { Location: c.url + '&redirect_counter=1' }), [opus, aac])
+    await app.caps['auth@1'].restoreSession(session)
+    await assert.rejects(source(app), e => {
+      assert.equal(e.details.issue, issue)
+      assert.equal(e.details.structure.redirects, 1)
+      safe(app, [e.message, e.details])
+      return true
+    })
+    if (issue === 937) await assert.rejects(source(app), e => e.details.issue === issue)
+    await start(app)
+    assert.equal(app.calls.length, 3)
+  }
+})
+
+test('a cancelled account cannot follow a late Location on the new account', async () => {
+  let release, entered
+  const sent = new Promise(resolve => { entered = resolve })
+  const app = appFor(() => new Promise(resolve => { entered(); release = resolve }))
+  const pending = source(app)
+  await sent
+  await app.caps['auth@1'].restoreSession(session)
+  release(reply('', 302, { Location: aac.url.replace('media.', 'edge.') }))
+  await assert.rejects(pending, e => e.code === 'cancelled')
+  assert.equal(app.calls.length, 2)
+  safe(app)
 })

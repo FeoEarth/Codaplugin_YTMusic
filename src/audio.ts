@@ -106,9 +106,13 @@ export function audio(data: Raw, android: boolean, id: string, signatureTimestam
       tracks.push(result)
     }
   }
+  // Android verifies the actual audio duration with MediaExtractor after
+  // the bridge returns. Prefer a fully described independent M4A within
+  // the same tier and track. Keep WebM for other tiers and byte fallback.
+  const nativeAAC = (t: Track) => Number(android && t.source?.format === 'm4a' && !!t.source.size && !!t.source.durationMs)
   tracks.sort((a, b) => Number(!!b.source) - Number(!!a.source) ||
     Number(a.inspect) - Number(b.inspect) || Number(a.muxed) - Number(b.muxed) || Number(b.defaultTrack) - Number(a.defaultTrack) ||
-    Number(a.drc) - Number(b.drc) || (b.bitrate || 0) - (a.bitrate || 0))
+    Number(a.drc) - Number(b.drc) || nativeAAC(b) - nativeAAC(a) || (b.bitrate || 0) - (a.bitrate || 0))
   // Keep lower-priority files for a failed read, without advertising
   // a second quality based on a video container.
   const independent = tracks.some(t => !t.inspect && t.source)

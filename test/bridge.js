@@ -63,9 +63,16 @@ function asyncBridge(name, key, args) {
     const init = args[0]
     const body = init.url.startsWith('https://oauth2.googleapis.com/') ?
       Object.fromEntries(args[1].split('&').map(p => p.split('=').map(decodeURIComponent))) : JSON.parse(args[1] || '{}')
-    if (init.url.startsWith('https://test.googlevideo.com/videoplayback?')) {
+    if (/^https:\/\/(test|edge)\.googlevideo\.com\/videoplayback\?/.test(init.url)) {
+      if (init.url.startsWith('https://test.') && (init.url.includes('id=sample1') || init.url.includes('id=test&'))) {
+        if (init.cookies || init.redirect !== 'manual' || init.headers.Range !== 'bytes=0-4095' ||
+            Object.keys(init.headers).length !== 1) throw Error('redirect isolation')
+        const headers = { location: init.url.replace('https://test.', 'https://edge.') + '&redirect_counter=1' }
+        Promise.resolve().then(() => turn('reply', [key, true, { status: 302, headers, body: '' }]))
+        return
+      }
       if (init.url.includes('id=sample')) {
-        if (init.cookies || init.redirect !== 'error' || init.headers.Range !== 'bytes=0-4095' ||
+        if (init.cookies || init.redirect !== 'manual' || init.headers.Range !== 'bytes=0-4095' ||
             Object.keys(init.headers).length !== 1) throw Error('MP4 isolation')
         const sample = mediaSamples[init.url.includes('id=sample2') ? 1 : 0]
         const headers = { 'content-range': 'bytes 0-' + (sample.bytes.length - 1) + '/' + sample.size }
@@ -73,7 +80,7 @@ function asyncBridge(name, key, args) {
         Promise.resolve().then(() => turn('reply', [key, true, { status: 206, headers, body }]))
         return
       }
-      if (!android || init.cookies || init.redirect !== 'error' || init.userAgent !== 'Coda Android' ||
+      if (!android || init.cookies || init.redirect !== 'manual' || init.userAgent !== 'Coda Android' ||
           init.headers.Range !== 'bytes=0-4095' || Object.keys(init.headers).length !== 1) throw Error('media isolation')
       if (init.url.endsWith('&sig=renew1')) {
         Promise.resolve().then(() => turn('reply', [key, true, { status: 410, headers: {}, body: '' }]))
@@ -239,7 +246,7 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     let playbackError
     try { await invoke('playback.audio@1', 'getAudioSource', [track, 'higher']) } catch (e) { playbackError = e }
     if (playbackError?.code !== 'no-stream' || playbackError.details?.issue !== 923 ||
-        playbackError.details?.code !== (android && setup.pluginVersion.includes('-h.') ? -600 : 923) ||
+        playbackError.details?.code !== (android && setup.pluginVersion.includes('-i.') ? -600 : 923) ||
         playbackError.details.structure?.cipher !== 1 || JSON.stringify(playbackError).includes('sensitive-signature')) {
       throw Error('lost playback diagnostic')
     }
@@ -250,7 +257,8 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     blockedPlayer = false
     finiteVideo = true
     const single = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'd1234567891' }, 'higher'])
-    if (single.format !== 'm4a' || single.bitrate || single.size !== mediaSamples[0].size) throw Error('MP4 track')
+    if (!single.url.startsWith('https://edge.') || !single.url.endsWith('&redirect_counter=1') ||
+        single.format !== 'm4a' || single.bitrate || single.size !== mediaSamples[0].size) throw Error('MP4 track')
     let mixed
     try { await invoke('playback.audio@1', 'getAudioSource', [{ id: 'd1234567892' }, 'higher']) } catch (e) { mixed = e }
     if (mixed?.details?.issue !== 941 || !mixed.details.structure.videoTrack) throw Error('unsafe muxed handoff')
@@ -263,7 +271,7 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
       challenge = false
     }
     const decoded = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'b1234567890' }, 'higher'])
-    if (!decoded.url.includes('&n=f6FCi5s67ARMHK&sig=' + encodeURIComponent(sampleEnvelope.signature) + '&cver=')) {
+    if (android && !decoded.url.startsWith('https://edge.') || !decoded.url.includes('&n=f6FCi5s67ARMHK&sig=' + encodeURIComponent(sampleEnvelope.signature) + '&cver=')) {
       throw Error('media envelope and n')
     }
     const renewed = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'c1234567890' }, 'higher'])
@@ -285,6 +293,6 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     }
     if (opened) throw Error('unexpected external player')
     turn('deactivate', [])
-    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure + permission recovery') + ', playback restrictions, original audio, MP4 track inspection' + (android ? ', same-track renewal' : ''))
+    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure + permission recovery') + ', playback restrictions, original audio, CDN redirect, MP4 track inspection' + (android ? ', same-track renewal' : ''))
   })
   .catch(e => print('FAIL', e.code, e.message, e.stack))

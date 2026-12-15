@@ -4,7 +4,8 @@ import { inspectMP4 } from './mp4'
 import { type Shape, route, formatOf } from './playback-trace'
 import { expiresAt, type Resource } from './resource'
 import type { Client } from './client'
-import { Issue, mediaURL } from './delivery'
+import { Issue } from './delivery'
+import { mediaURL, redirectCodes, redirectTarget } from './media-url'
 import { statusCode } from './diagnostics'
 import { type Raw, errorCode } from './tree'
 
@@ -21,8 +22,8 @@ function prepare(choice: Choice, nonce: string, version: string): Ready {
 
 // Byte zero must be the beginning of the selected container. This rejects
 // HTML, truncated ranges and unexpected objects. It does not prove decoding.
-async function checkPrefix(response: CodaResponse, source: AudioSource, limit: number) {
-  if (response.redirected || ![200, 206].includes(response.status)) return
+async function checkPrefix(response: CodaResponse, source: AudioSource, limit: number, android: boolean) {
+  if (![200, 206].includes(response.status)) return
   const encoding = response.headers.get('Content-Encoding')
   const mime = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
   if (encoding && encoding.toLowerCase() !== 'identity') return
@@ -37,6 +38,9 @@ async function checkPrefix(response: CodaResponse, source: AudioSource, limit: n
     if (!range || bytes.length > limit || Number(range[1]) + 1 !== bytes.length) return
     // A partial response's Content-Length only describes the piece.
     // Take the whole file size from the verified range, never the chunk.
+    // OfficialAudioProbe builds its seekable MediaDataSource from the
+    // HTTP total. The plugin's declared size cannot fill that gap.
+    if (android && range[2] === '*') return
     if (range[2] !== '*') {
       const total = Number(range[2])
       if (!Number.isSafeInteger(total) || total < bytes.length || size && total !== size) return
@@ -60,22 +64,41 @@ async function checkPrefix(response: CodaResponse, source: AudioSource, limit: n
   return { bytes, size, inspect: ambiguous || table }
 }
 
-async function probe(api: Client, item: Ready, deadline: number, path: Shape): Promise<Result> {
-  const { source } = item
+async function probe(api: Client, item: Ready, deadline: number, path: Shape, media: Raw): Promise<Result> {
+  const android = String(api.coda.device.platform) === 'android'
+  let source = item.source
+  const visited = new Set([source.url])
   const read = async (expanded: boolean) => {
-    path.reads = Number(path.reads || 0) + 1
     if (expanded) path.expanded = true
-    route(api, 'range', path, formatOf(source.format))
-    const response = await api.mediaPrefix(source.url, deadline, expanded)
-    api.check()
-    path.mediaHttp = statusCode(response.status) || 0
-    return checkPrefix(response, source, expanded ? 131072 : 4096)
+    for (;;) {
+      api.check()
+      path.reads = Number(path.reads || 0) + 1
+      route(api, 'range', path, formatOf(source.format))
+      const response = await api.mediaPrefix(source.url, deadline, expanded)
+      api.check()
+      path.mediaHttp = statusCode(response.status) || 0
+      const rejected = { issue: Issue.MediaRedirect, http: response.status }
+      if (response.redirected) return rejected
+      if (!redirectCodes.includes(response.status)) return checkPrefix(response, source, expanded ? 131072 : 4096, android)
+      // No automatic following, account headers, or re-signing. A fresh
+      // bridge request checks host grants again. Share the hop budget
+      // across both reads, alternate formats and same-track renewal.
+      if (Number(path.redirects || 0) >= 3) return rejected
+      const next = redirectTarget(item.source.url, source.url, response.headers.get('Location'))
+      if (!next || visited.has(next) || next === media.serverAbrStreamingUrl ||
+          next === media.hlsManifestUrl || next === media.dashManifestUrl) return rejected
+      visited.add(next)
+      path.redirects = Number(path.redirects || 0) + 1
+      route(api, 'redirect', path, formatOf(source.format))
+      source = { ...source, url: next }
+    }
   }
   try {
     const first = await read(false)
     api.check()
     const invalid = (): Result => ({ issue: Issue.MediaBytes, http: Number(path.mediaHttp) })
     if (!first) return invalid()
+    if ('issue' in first) return first
     if (!first.inspect) return { ...item, source: { ...source, size: first.size } }
     // An MP4 outside the independent audio set is never passed through.
     // Prove one AAC track and no video, including when HTTP contradicted
@@ -84,6 +107,7 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape): P
     if (layout === 'more' && first.size && first.size > first.bytes.length && deadline - Date.now() > 350) {
       const next = await read(true)
       api.check()
+      if (next && 'issue' in next) return next
       if (!next || next.size !== first.size || !first.bytes.every((v, i) => v === next.bytes[i])) return invalid()
       layout = inspectMP4(next.bytes)
     }
@@ -153,7 +177,7 @@ export function mediaDelivery(api: Client) {
     checks.items.set(choice, entry)
     try {
       let used = choice
-      let result = await probe(api, current, deadline, path)
+      let result = await probe(api, current, deadline, path, data.streamingData)
       api.check()
       // One independent alternate and one MP4 inspection at most, inside
       // the same deadline. Never continue past a refusal or an I/O failure.
@@ -172,11 +196,12 @@ export function mediaDelivery(api: Client) {
         selectPath(other)
         route(api, 'retry', path, formatOf(other.source.format), result.issue)
         used = other
-        result = await probe(api, prepare(other, nonce, version), deadline, path)
+        result = await probe(api, prepare(other, nonce, version), deadline, path, data.streamingData)
         api.check()
         if ('issue' in result) result.alternate = true
       }
-      const proof: Shape = { selected: path.selected, normalizedN: path.normalizedN, fallback: !!path.fallback, videoTrack: !!path.videoTrack }
+      const proof: Shape = { redirects: path.redirects || 0, selected: path.selected, normalizedN: path.normalizedN,
+        fallback: !!path.fallback, videoTrack: !!path.videoTrack }
       if ('issue' in result && result.issue === Issue.MediaDenied) {
         // Apply an explicit refusal across this response, even if the
         // request was slower than another caller's format check.

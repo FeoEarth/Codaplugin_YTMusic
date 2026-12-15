@@ -5,7 +5,7 @@ declare const __YTM_BUILD__: string
 export const build = typeof __YTM_BUILD__ === 'string' ? __YTM_BUILD__ : ''
 
 export type Shape = Record<string, boolean | number>
-type Stage = 'source' | 'options' | 'selection' | 'range' | 'retry' | 'renew' | 'prepared' | 'rejected'
+type Stage = 'source' | 'options' | 'selection' | 'range' | 'redirect' | 'retry' | 'renew' | 'prepared' | 'rejected'
 type Format = 'aac' | 'opus' | 'mp4' | 'none'
 export function formatOf(format?: string): Format {
   return format === 'm4a' ? 'aac' : format === 'opus' || format === 'mp4' ? format : 'none'
@@ -21,7 +21,7 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
        'candidates', 'pendingMP4', 'signatureConfigured', 'tiers', 'playable', 'restricted', 'estimated']
     : ['tier', 'expanded']
   const fields: Shape = {}
-  for (const key of [...keys, 'normalizedN', 'mediaHttp', 'reads', 'fallback', 'renewed', 'cache', 'videoTrack']) {
+  for (const key of [...keys, 'normalizedN', 'mediaHttp', 'reads', 'redirects', 'fallback', 'renewed', 'cache', 'videoTrack']) {
     const value = shape[key]
     if (typeof value === 'boolean' || Number.isInteger(value)) fields[key] = value
   }
@@ -65,5 +65,5 @@ export function labelPath(s: Shape) {
   const tracks = s.streamingData ? ' A' + n(s.aac) + 'O' + n(s.opus) + 'M' + n(s.mp4) + 'V' + n(s.muxed) : ''
   const outcome = s.needsAdPlayer ? ' G' + n(s.instream) + '/' + n(s.breaks) :
     s.selected ? ' T' + s.selected + 'R' + n(s.reads) + (s.fallback ? 'F' : '') : ''
-  return build + tracks + (s.separateAd ? ' S' : '') + (s.normalizedN ? ' N' : '') + outcome + ' · '
+  return build + tracks + (s.separateAd ? ' S' : '') + (s.normalizedN ? ' N' : '') + (s.redirects ? ' D' + n(s.redirects) : '') + outcome + ' · '
 }

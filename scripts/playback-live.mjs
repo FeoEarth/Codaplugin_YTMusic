@@ -1,5 +1,6 @@
 // Real, anonymous Music search -> packaged plugin -> CDN Range -> PCM.
-// No fixtures, account state, media files, redirects or signed URLs in argv.
+// No account state or media files. No curl auto-follow, signed URLs in argv or URL logging.
+import { redirectCodes } from '../src/media-url.ts'
 import { normalizeMediaN } from '../src/media-n.ts'
 import { execFile, spawnSync } from 'node:child_process'
 import { host, reply, manifest } from '../test/host.mjs'
@@ -22,7 +23,7 @@ for (const tool of tools) {
 
 let stopped = false, prefixes = 0, verified = 0, calls = 0, matches = 0, resolved = 0
 let attempts = 0, reads = 0, decodes = 0, outputs = 0
-let selected, player, prefix
+let selected, player, prefix, hops = []
 
 function stop() {
   stopped = true
@@ -39,17 +40,21 @@ async function range(url, start, end, phase, size) {
   const { out, code } = await new Promise(resolve => {
     const proc = execFile('curl', ['-q', '-s', '--globoff', '--config', '-', '--proto', '=https', ...agent,
       '--range', start + '-' + end, '--max-filesize', String(limit), '--max-time', String(seconds),
-      '-w', '\n%{http_connect}%{http_code}:%header{content-range}'],
-    { encoding: 'buffer', timeout: seconds * 1000 + 500, killSignal: 'SIGKILL', maxBuffer: limit + 1024 },
+      '-w', '\n%{http_connect}%{http_code}:%header{content-range}\n%header{location}'],
+    { encoding: 'buffer', timeout: seconds * 1000 + 500, killSignal: 'SIGKILL', maxBuffer: limit + 18432 },
     (err, out) => resolve({ out, code: err ? Number(err.code) || -1 : 0 }))
     proc.stdin.on('error', () => {})
     proc.stdin.end('url = ' + JSON.stringify(url) + '\n')
   })
-  const at = out?.lastIndexOf(10)
-  const codes = out?.subarray(at + 1).toString().match(/^(\d{3})(\d{3}):([^\r\n]*)$/)
+  const split = out?.lastIndexOf(10)
+  const at = out?.lastIndexOf(10, split - 1)
+  const codes = out?.subarray(at + 1, split).toString().match(/^(\d{3})(\d{3}):([^\r\n]*)$/)
   const connect = Number(codes?.[1] || 0), status = Number(codes?.[2] || 0)
   console.log('  CDN', phase, 'CONNECT', connect, 'HTTP', status, 'curl', code)
   if (!codes || !status || connect && connect !== 200) stop()
+  if (!code && phase === 'prefix' && redirectCodes.includes(status)) {
+    return { status, location: out.subarray(split + 1).toString() }
+  }
   if (status !== 206) {
     stopped = true
     // Return the HTTP denial to the plugin for business-code classification.
@@ -68,7 +73,7 @@ const stdio = ['pipe', 'pipe', 'ignore']
 async function check(track, song) {
   if (full) {
     const size = prefix?.total ?? track.size ?? (await range(track.url, 0, 4095, 'size')).total
-    const meta = fullMetadata(song, player, track, size)
+    const meta = fullMetadata(song, player, track, size, hops)
     const result = await fullPlayback(meta, async (start, end, phase) =>
       (await range(track.url, start, end, phase, size)).media)
     console.log('  complete bytes', size, 'expected ms', meta.duration, 'mono frames', result.pcm.length / 2,
@@ -89,17 +94,26 @@ const app = host(async call => {
   if (stopped) stop()
   if (call.path === '/videoplayback') {
     const expanded = call.headers.Range === 'bytes=0-131071'
-    const file = sourceFormat(player, selected, call.url)
-    if (!file || call.method !== 'GET' || call.cookies !== false || call.redirect !== 'error' ||
+    // An alternate after a failed container check must start with
+    // another URL found in this exact player response.
+    if (!expanded && prefix && sourceFormat(player, selected, call.url)) hops = []
+    const file = sourceFormat(player, selected, call.url, hops)
+    if (!file || call.method !== 'GET' || call.cookies !== false || call.redirect !== 'manual' ||
         call.userAgent !== (platform === 'android' ? 'Coda Android' : undefined) ||
         Object.keys(call.headers).length !== 1 || !expanded && call.headers.Range !== 'bytes=0-4095' ||
         platform !== 'android' && !/^(application|video)\/mp4/.test(file.mimeType) ||
-        expanded && (!prefix || app.calls.at(-2)?.url !== call.url)) stop()
+        expanded && (!prefix || !hops.length && app.calls.at(-2)?.url !== call.url)) stop()
     prefixes++
     const fields = new URL(call.url).searchParams
     console.log('  Music', fields.get('c') === 'WEB_REMIX', 'client version', fields.has('cver'), 'playback nonce', fields.has('cpn'))
     if (!expanded) prefix = undefined
-    prefix = await range(call.url, 0, expanded ? 131071 : 4095, 'prefix', prefix?.total)
+    const answer = await range(call.url, 0, expanded ? 131071 : 4095, 'prefix', prefix?.total)
+    if (redirectCodes.includes(answer.status)) {
+      if (!answer.location || hops.length >= 3) stop()
+      hops.push({ from: call.url, status: answer.status, location: answer.location })
+      return reply('', answer.status, { Location: answer.location })
+    }
+    prefix = answer
     return reply(prefix.media, prefix.status, { 'Content-Range': prefix.contentRange })
   }
   if (!['search', 'music/get_queue', 'player'].includes(call.path)) stop()
@@ -114,6 +128,8 @@ const app = host(async call => {
   if (call.path === 'player') {
     calls++
     player = data
+    hops = []
+    prefix = undefined
     const details = data?.videoDetails
     const statusOK = data?.playabilityStatus?.status === 'OK'
     const matched = details?.videoId === selected
@@ -139,7 +155,7 @@ try {
     player = prefix = undefined
     try {
       const track = await audio.getAudioSource(song, 'exhigh')
-      const original = sourceFormat(player, selected, track.url)
+      const original = sourceFormat(player, selected, track.url, hops)
       if (!original || !['m4a', 'opus'].includes(track.format)) throw Error()
       if (platform === 'android' || prefix) {
         if (!prefix || app.calls.at(-1)?.url !== track.url) throw Error()
@@ -148,13 +164,14 @@ try {
       resolved++
       const options = await audio.qualityOptions(song)
       const permitted = options.filter(o => !o.restriction)
-      if (!permitted.some(o => o.quality === track.quality) || original !== sourceFormat(player, selected, track.url)) throw Error()
+      if (!permitted.some(o => o.quality === track.quality) || original !== sourceFormat(player, selected, track.url, hops)) throw Error()
       const form = new URLSearchParams(original.signatureCipher || original.signature_cipher || original.cipher || '')
       const base = form.get('url') || original.url
-      const normalized = !track.url.startsWith(base)
-      const restored = form.has('s') && track.url.startsWith((normalized ? normalizeMediaN(base) : base) +
+      const first = hops[0]?.from ?? track.url
+      const normalized = !first.startsWith(base)
+      const restored = form.has('s') && first.startsWith((normalized ? normalizeMediaN(base) : base) +
         '&' + (form.get('sp') || 'signature') + '=')
-      console.log('  eligible tiers', permitted.length, 'format', track.format, 'resolution ms', Date.now() - start, 'unpacked', restored, 'normalized n', normalized)
+      console.log('  eligible tiers', permitted.length, 'format', track.format, 'resolution ms', Date.now() - start, 'unpacked', restored, 'normalized n', normalized, 'redirects', hops.length)
       // Never replace a selected descriptor after a read or decode failure.
       let pcm
       try { pcm = await check(track, song) } catch (e) {

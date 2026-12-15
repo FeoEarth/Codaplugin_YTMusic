@@ -55,6 +55,7 @@
   "media-permission": "在進階網路設定中授權 *.googlevideo.com 並儲存。",
   "media-denied": "CDN 拒絕音訊存取，請嘗試切換音源。",
   "media-transport": "媒體連線失敗，請檢查網路。",
+  "media-redirect": "無法確認媒體重新導向仍指向原音軌，已停止請求。",
   "media-status": "媒體伺服器未能傳送音訊，請稍後重試。",
   "media-bytes": "媒體檔案開頭或長度與所選音軌不符。",
   "player-envelope": "媒體簽章封裝異常，請嘗試切換音源。",

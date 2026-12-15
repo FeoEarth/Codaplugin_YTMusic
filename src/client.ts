@@ -1,7 +1,8 @@
 import type { Coda, CodaResponse, FetchInit } from '../sdk/coda'
 import { PlayerHints } from './player-context'
 import { PlayerConfigs } from './player-config'
-import { mediaURL, playerTTL } from './delivery'
+import { playerTTL } from './delivery'
+import { mediaURL, redirectCodes } from './media-url'
 import type { OAuth } from './oauth'
 import { type CookieLogin, visitorId } from './session'
 import { statusCode } from './diagnostics'
@@ -165,7 +166,7 @@ export class Client {
   async mediaPrefix(url: string, deadline: number, expanded = false) {
     if (!mediaURL(url)) this.fail('invalid-response')
     const android = String(this.coda.device.platform) === 'android'
-    return this.request(url, { method: 'GET', ...(android && { userAgent: androidAgent }),
+    return this.request(url, { method: 'GET', redirect: 'manual', ...(android && { userAgent: androidAgent }),
       headers: { Range: expanded ? 'bytes=0-131071' : 'bytes=0-4095' } }, false, Math.min(deadline, Date.now() + 3500))
   }
 
@@ -232,7 +233,8 @@ export class Client {
     })
     try {
       return await Promise.race([
-        this.coda.net.fetch(url, { ...init, timeout, cookies: false, redirect: 'error' }), watchdog
+        this.coda.net.fetch(url, { ...init, timeout, cookies: false,
+          redirect: init.redirect === 'manual' && mediaURL(url) ? 'manual' : 'error' }), watchdog
       ])
     } finally { if (timer !== undefined) clearTimeout(timer) }
   }
@@ -269,7 +271,7 @@ export class Client {
         this.fail('network')
       }
       this.check()
-      if (res.ok) return res
+      if (res.ok || init.redirect === 'manual' && redirectCodes.includes(res.status)) return res
       if (res.status === 429) {
         const delay = res.headers.get('Retry-After')
         const until = Number(delay) > 0 ? Date.now() + Number(delay) * 1000 : Date.parse(delay || '')

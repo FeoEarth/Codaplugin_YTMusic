@@ -76,13 +76,14 @@ const synthetic = format => {
       ...(format === 'mp4' ? ['-f', 'lavfi', '-i', 'testsrc2=s=80x48:r=2:d=60', '-c:v', 'mpeg4', '-g', '4'] : []),
       '-b:a', '128k', ...(format === 'opus'
         ? ['-c:a', 'libopus', '-f', 'webm', '-cluster_time_limit', '1000', '-cues_to_front', '1']
-        : ['-c:a', 'aac', '-movflags', 'faststart', '-f', 'mp4']), path], { timeout: 20000 })
+        : ['-c:a', 'aac', '-movflags', ...(format === 'fragmented'
+          ? ['dash+global_sidx', '-frag_duration', '2000000'] : ['faststart']), '-f', 'mp4']), path], { timeout: 20000 })
     assert.equal(build.status, 0, 'Synthetic fixture generation failed')
     return readFileSync(path)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
-for (const format of ['m4a', 'mp4', 'opus']) {
+for (const format of ['m4a', 'fragmented', 'mp4', 'opus']) {
   const skip = !encoders.includes(format === 'opus' ? 'libopus' : ' aac ') && 'FFmpeg encoder unavailable'
   test('synthetic ' + format + ' decodes full audio after cold forward and backward FFmpeg ranges', { skip }, async () => {
     const media = synthetic(format)
@@ -99,7 +100,11 @@ for (const format of ['m4a', 'mp4', 'opus']) {
       // Feed the very same generated object to the packaged resolver and
       // decoder. m4a exercises a non-audio MIME and a split moov box.
       const opus = format === 'opus'
-      const mime = opus ? 'audio/webm' : 'application/mp4'
+      const mime = opus ? 'audio/webm' : format === 'fragmented' ? 'audio/mp4' : 'application/mp4'
+      if (format === 'fragmented') {
+        assert.ok(media.includes('moof') && media.includes('sidx'))
+        assert.equal(media.subarray(4, 8).toString(), 'ftyp')
+      }
       const itag = opus ? 251 : 140
       const mediaUrl = 'https://test.googlevideo.com/videoplayback?expire=4102444800&id=test&itag=' + itag +
         '&mime=' + encodeURIComponent(mime) + '&sparams=id,expire,itag,mime&sig=test'
@@ -107,18 +112,31 @@ for (const format of ['m4a', 'mp4', 'opus']) {
         mimeType: mime + '; codecs="' + (opus ? 'opus' : 'mp4a.40.2') + '"', audioQuality: 'AUDIO_QUALITY_MEDIUM' }
       const data = { ...player, playabilityStatus: { status: 'OK', audioOnlyPlayability: {
         audioOnlyPlayabilityRenderer: { audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED' }
-      } }, streamingData: { [opus ? 'adaptiveFormats' : 'formats']: [item] } }
+      } }, streamingData: { [format === 'm4a' ? 'formats' : 'adaptiveFormats']: [item] } }
+      const target = mediaUrl.replace('test.googlevideo', 'edge.googlevideo') + '&redirect_counter=1'
+      const hops = []
       const app = host(call => {
         if (call.path === 'player') return reply(data)
-        assert.equal(call.url, mediaUrl)
+        assert.equal(call.redirect, 'manual')
+        if (call.url === mediaUrl) {
+          hops.push({ from: call.url, status: 302, location: target })
+          return reply('', 302, { Location: target })
+        }
+        assert.equal(call.url, target)
         const end = Math.min(media.length - 1, call.headers.Range === 'bytes=0-4095' ? 4095 : 131071)
         return reply(media.subarray(0, end + 1), 206, { 'Content-Type': mime,
           'Content-Range': 'bytes 0-' + end + '/' + media.length })
       }, { platform: 'android' })
       const prepared = await app.caps['playback.audio@1'].getAudioSource(song, 'higher')
-      assert.equal(prepared.url, mediaUrl)
-      assert.equal(prepared.format, format)
-      info = fullMetadata(song, data, prepared, media.length)
+      assert.equal(prepared.url, target)
+      assert.equal(prepared.format, opus ? 'opus' : 'm4a')
+      assert.equal(hops.length, 1)
+      assert.equal(sourceFormat(data, id, target), undefined)
+      assert.equal(sourceFormat(data, id, target, [{ ...hops[0], status: 403 }]), undefined)
+      assert.equal(sourceFormat(data, id, target, [{ ...hops[0], location: mediaUrl }]), undefined)
+      assert.equal(sourceFormat(data, id, target, [{ ...hops[0], from: target }]), undefined)
+      assert.ok(app.calls.slice(2).every(c => c.url === target))
+      info = fullMetadata(song, data, prepared, media.length, hops)
       app.dispose()
     }
     const { pcm, ranges } = await fullPlayback(info, read)

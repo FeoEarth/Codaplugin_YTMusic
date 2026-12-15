@@ -55,6 +55,7 @@
   "media-permission": "Allow *.googlevideo.com in Advanced network settings and save.",
   "media-denied": "Audio access denied by the CDN. Try another source.",
   "media-transport": "Could not connect to the media server. Check your network.",
+  "media-redirect": "Could not verify that the redirect leads to the original audio track. Playback stopped.",
   "media-status": "Media server unavailable. Try again later.",
   "media-bytes": "Media header or length does not match this track.",
   "player-envelope": "Invalid audio signature data. Try another source.",
