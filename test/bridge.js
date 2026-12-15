@@ -37,7 +37,7 @@ function syncBridge(name, args) {
 }
 let denyWeb = false, lastToast = '', challenge = false, prompts = 0
 let missingList = false, blockedPlayer = false, finiteVideo = false, opened = 0
-let renewals = 0
+let renewals = 0, nativeLoads = 0
 let response, partialLogin = false, noHandle = false, selected = false, dropSearch = false, searchSent
 const encoded = () => typeof response === 'string' ? response : JSON.stringify(response)
 function asyncBridge(name, key, args) {
@@ -106,6 +106,7 @@ function asyncBridge(name, key, args) {
     if (challenge && !prompts && init.url.includes('/player?')) {
       response = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } }
     } else if (finiteVideo && init.url.includes('/player?') && body.videoId === 'e1234567890') {
+      nativeLoads++
       const url = 'https://native.googlevideo.com/videoplayback?id=sample&expire=4102444800&mime=audio%2Fmp4' +
         '&itag=140&sparams=id,itag,expire,mime,clen,dur,lmt&clen=1000000&dur=60.000&lmt=1780000000000000&c=WEB_REMIX&n=abcdefghijklmnopqr'
       response = { playabilityStatus: { status: 'OK' }, videoDetails: { videoId: body.videoId, lengthSeconds: '60' },
@@ -276,6 +277,9 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     const native = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'e1234567890', durationMs: 60000 }, 'higher'])
     if (native.format !== 'm4a' || native.durationMs !== 60000 || native.size !== 1000000 ||
         !native.url.startsWith('https://native.') || !native.url.includes('&n=f6FCi5s67ARMHK&sig=')) throw Error('native AAC')
+    if (native.boundedRanges !== (android ? true : undefined)) throw Error('unexpected Android transport')
+    await invoke('playback.audio@1', 'getAudioSource', [{ id: 'e1234567890', durationMs: 60000, refreshAudio: true }, 'higher'])
+    if (nativeLoads !== (android ? 2 : 1)) throw Error('host refresh scope')
     const single = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'd1234567891' }, 'higher'])
     if (!single.url.startsWith('https://edge.') || !single.url.endsWith('&redirect_counter=1') ||
         single.format !== 'm4a' || single.bitrate || single.size !== mediaSamples[0].size) throw Error('MP4 track')

@@ -45,8 +45,11 @@ test('indexed AAC checks a nonzero range once and leaves the first read to Andro
     assert.equal(a.bitrate, 128000)
     assert.equal(a.durationMs, 60000)
     assert.equal(a.size, 1000000)
-    assert.deepEqual(Object.keys(a).sort(), ['bitrate', 'durationMs', 'format', 'quality', 'size', 'title', 'url'])
     const current = variant === 'web'
+    const fields = ['bitrate', 'durationMs', 'format', 'quality', 'size', 'title', 'url']
+    if (current) fields.push('boundedRanges')
+    assert.deepEqual(Object.keys(a).sort(), fields.sort())
+    if (current) assert.equal(a.boundedRanges, true)
     assert.equal(app.calls.filter(c => c.path === 'player').length, 1)
     assert.equal(app.calls.filter(c => c.path === '/videoplayback').length, 1)
     assert.equal(app.calls[1].headers.Range, current ? 'bytes=262144-266239' : 'bytes=0-4095')
@@ -200,4 +203,48 @@ test('a wrong AAC seek interval cannot reach the player and a same-tier Opus fil
   const blocked = run(data, {}, () => reply('', 403))
   await assert.rejects(source(blocked), e => e.details.issue === 937 && e.details.structure.seekRange)
   assert.equal(blocked.calls.length, 2)
+})
+
+test('a native HTTP failure renews only that recording and rechecks the fresh grant', async () => {
+  let count = 0
+  const app = host(c => {
+    if (c.path !== 'player') return media(c)
+    const data = player()
+    data.videoDetails.videoId = c.json.videoId
+    data.streamingData.adaptiveFormats[0].url += '&v=' + (++count)
+    if (count === 4) data.playabilityStatus.status = 'LOGIN_REQUIRED'
+    return reply(data)
+  }, { platform: 'android' })
+  const other = { ...song, id: 'secondSong1' }
+  const first = await source(app)
+  const second = await source(app, other)
+  const fresh = { ...song, refreshAudio: true }
+  const changed = await source(app, fresh)
+  assert.notEqual(changed.url, first.url)
+  assert.equal(changed.boundedRanges, true)
+  assert.equal((await source(app, other)).url, second.url)
+  assert.equal((await source(app)).url, changed.url)
+  assert.equal(count, 3)
+  assert.equal(app.calls.length, 6)
+  assert.ok(paths(app).some(r => JSON.parse(r[6]).hostRefresh))
+  await assert.rejects(source(app, fresh), e => e.details.issue === 910)
+  assert.equal(app.calls.length, 7)
+  clean(app.logs)
+  const apple = run(player(), { platform: 'ios' })
+  await source(apple)
+  assert.equal((await source(apple, fresh)).boundedRanges, undefined)
+  assert.equal(apple.calls.length, 1)
+})
+
+test('a player refresh cannot switch the handed-off recording to another audio language', async () => {
+  let reads = 0
+  const app = host(c => {
+    if (c.path !== 'player') return media(c)
+    const f = file()
+    f.audioTrack = { id: ++reads === 1 ? 'original' : 'alternate', audioIsDefault: true }
+    return reply(player(f))
+  }, { platform: 'android' })
+  await source(app)
+  await assert.rejects(source(app, { ...song, refreshAudio: true }), e => e.details.issue === 930)
+  assert.equal(app.calls.length, 3)
 })

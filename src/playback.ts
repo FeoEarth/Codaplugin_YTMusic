@@ -241,11 +241,19 @@ export function playback(api: Client, verify?: Verification): Capabilities {
       },
       async getAudioSource(song, requested) {
         const id = song.id || ''
-        route(api, 'source', {})
+        // Optional Android hint after a real player HTTP failure. Retire
+        // both player routes for this recording, never the account cache.
+        const hostRefresh = android && (song as { refreshAudio?: boolean }).refreshAudio === true
+        const prior = hostRefresh && id ? api.retirePlayer(id) : undefined
+        route(api, 'source', { hostRefresh })
         reports.delete(id)
         let resource = await resolve(id)
         api.check()
-        const path: Shape = { ...resource.shape, requested: tiers.indexOf(requested) + 1 }
+        const path: Shape = { ...resource.shape, hostRefresh, requested: tiers.indexOf(requested) + 1 }
+        if (prior && resource.playable.length) {
+          const issue = conflict(describe(id, prior), resource)
+          if (issue) return unavailable(issue, path)
+        }
         let pool = candidates(resource, requested)
         if (typeof pool === 'number') {
           route(api, 'selection', path, 'none', pool)
@@ -309,8 +317,12 @@ export function playback(api: Client, verify?: Verification): Capabilities {
           reports.set(id, { url: tracking, cpn: result.cpn, web: resource.web, until: Date.now() + 10 * 60 * 1000 })
           if (reports.size > 16) reports.delete(reports.keys().next().value!)
         }
+        // v1 hosts ignore this optional Android transport preference.
+        // Only advertise bounded reads after seeing an exact, finite 206.
+        const bounded = android && path.mediaHttp === 206 && !!result.source.size
+        path.boundedRanges = bounded
         route(api, 'prepared', path, formatOf(result.source.format))
-        return result.source
+        return bounded ? { ...result.source, boundedRanges: true } : result.source
       }
     },
     'reports@1': {

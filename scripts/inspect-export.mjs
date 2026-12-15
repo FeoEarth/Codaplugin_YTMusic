@@ -64,10 +64,17 @@ export function summarize(zip) {
     if (!line.trim()) continue
     const trace = !compressed && /(?:^|\s)trace=([\w-]{1,128})(?:\s|$)/.exec(line)?.[1]
     if (trace && dispatched.has(trace)) {
-      if (/\bERROR PLAYBACK player\.error value=2004(?:\s|$)/.test(line)) {
+      const http = /\bERROR PLAYBACK plugin\.media\.http value=([1-5]\d\d)(?:\s|$)/.exec(line)
+      const performance = /\bINFO PERFORMANCE player\.(first_audio|rebuffer)\s/.exec(line)
+      if (http) {
+        calls.push({ stage: 'HostStatus', http: Number(http[1]) })
+      } else if (/\bINFO PLAYBACK media\.range\.confirmed value=206(?:\s|$)/.test(line)) {
+        calls.push({ stage: 'HostRange', http: 206 })
+      } else if (/\bERROR PLAYBACK player\.error value=2004(?:\s|$)/.test(line)) {
         calls.push({ stage: 'HostOpen', playerError: 2004 })
-      } else if (/\bINFO PERFORMANCE player\.first_audio\s/.test(line)) {
-        calls.push({ stage: 'FirstAudio' })
+      } else if (performance) {
+        const ms = Number(/\belapsedMs=(\d{1,6})(?:\s|$)/.exec(line)?.[1])
+        calls.push({ stage: performance[1] === 'first_audio' ? 'FirstAudio' : 'Rebuffer', ...(ms <= 300000 && { ms }) })
       }
     }
     const { plugin: p, elapsedMs } = compressed ? JSON.parse(line) : textRecord(line)

@@ -48,7 +48,7 @@ test('renew an expired link once under the same content, account, track and qual
     assert.deepEqual({ ...check.headers }, { Range: 'bytes=0-4095' })
     assert.equal(check.cookies, false)
   }
-  assert.deepEqual(Object.keys(result).sort(), ['bitrate', 'durationMs', 'format', 'quality', 'size', 'title', 'url'])
+  assert.deepEqual(Object.keys(result).sort(), ['bitrate', 'boundedRanges', 'durationMs', 'format', 'quality', 'size', 'title', 'url'])
   await app.caps['reports@1'].reportPlayback({ song, type: 'start' })
   assert.ok(app.calls.at(-1).url.endsWith('?take=2'))
   assert.doesNotMatch(JSON.stringify(app.logs), /private|videoplayback|https?:|cookie/i)

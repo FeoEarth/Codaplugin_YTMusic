@@ -27,6 +27,16 @@ Windows 没有本次可核对的宿主源码或二进制。插件不据平台名
 6. 预读收到 HTTP 410 或等待期间过期，可在交付前移除这份响应、向原接口重新查询一次，重新验证身份和所有播放条件。要求原视频、内容类型、itag、语言、音轨、DRC、人声增强、编码、档位、时长和大小一致，避免把换曲或换语言当成续址。401、403、429、权限拒绝和认证挑战不会触发续址。上报只响应宿主的真实 `start` 事件。
 7. 宿主拿到资源后负责播放器、队列和缓存。插件没有正在播放的字节流、系统音频焦点或暂停、切网、拖动回调。已有的预取与跨平台匹配仍由宿主调度，插件不猜测下一首，不会在播放失败后静默替换视频 ID。
 
+## 1.2.9 配套 Android 测试构建
+
+原版 SDK 和方法签名保持不变。下列两个布尔字段只用于 Android 测试分支 `fix/plugin-media-range-recovery`。已发布的 Android 宿主会忽略附加字段。仅更新插件无法改变播放器的网络请求。
+
+- `getAudioSource` 在匿名预读确认 206、区间准确、总长已知时返回 `boundedRanges: true`。宿主只对主动选择此方式的 HTTPS 明文音频启用，排除下载、加密音频和试听。严格核验可在原有预算内一起读取前 100 KiB，播放器可复用一次。Media3 继续管理缓冲和拖动，后续每段最多 256 KiB，逐段检查授权、响应区间、总长和已有的强 ETag。短读、错位或错误地返回整段时停止拼接。
+- Media3 报 `2004` 后，宿主使对应的缓存和核验结果失效，可恢复状态最多重新解析一次。同一播放操作重新生成请求 ID 不会重新计数。对于选择分段的音源，宿主可以在歌曲参数中传入 `refreshAudio: true`，插件只移除这条视频的旧查询，重新确认授权和音轨。精确绑定的资源仍须满足宿主的身份核验，地址变化后可能无法续播。
+- 文本导出中的 `media.range.confirmed` 表示宿主收到匹配的分段响应头，`plugin.media.http` 中的数值是播放器失败的 HTTP 状态，0 表示无法获得。`scripts/inspect-export.mjs` 只关联与取流调用同一条链路的记录。跨链路重试需另行计数，避免把其他音源的事件归给本插件。
+
+Apple 原版 `1e8deb626ff2` 的 [RemoteAudioSource](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/Sources/Coda/Core/Player/Streaming/Playback/Audio%20Source/RemoteAudioSource.swift#L564-L601) 可以先探测 `bytes=0-1`，随后从头请求或拖动时使用开放式区间。[StreamAttempts](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/Sources/Coda/Core/Player/StreamAttempts.swift) 有 12 秒无数据超时及独立的换源策略。Android 分段选项不适用于此路径。尚无 Apple 真机测试结论。
+
 ## J 如何决定由谁首读
 
 J 和 1.2.8 对可确认的独立 AAC 省去插件 GET。1.2.9 对这组文件先检查非零偏移的 4096 字节，保留文件头给 Android 首读。按文件大小选取对齐位置，偏移最多 256 KiB。核对 `Content-Range`、字节数、总长度、到期时间及重定向身份。若 CDN 改报通用 MP4，会追加音轨表核验。小文件没有合适偏移时直接检查文件头。探测不会验证解码或保证宿主的后续请求成功。
@@ -36,7 +46,7 @@ J 和 1.2.8 对可确认的独立 AAC 省去插件 GET。1.2.9 对这组文件�
 
 同一首歌可能来自不同搜索或跨平台匹配记录。插件按每次请求的歌曲时长执行 Android `PlaybackDuration.matches` 对照，已知冲突时返回 `902`，不修改时长或污染其他调用。账号、已知拒绝和过期检查先于复用。文件与响应冲突时停止交付。其余已许可音轨如索引不完整的 AAC、Opus 和待识别的 MP4 继续走文件头预读或容器检查。
 
-[PluginMedia](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginMedia.kt) 负责原生请求的权限检查和重定向。宿主可按自身设置使用声明或进行独立检查。核验时 `OfficialAudioProbe` 读取前缀，由 `BoundedAudioRangeReader` 按需补读，`MediaExtractor` 尝试提取音轨和时长。插件既不控制核验开关，也看不到交付后的状态、重定向或失败通知。该路径在宿主拒绝后无法自行换格式或续址。不能从旧日志推断拒绝发生在第二次 GET、补读、容器识别还是时长检查。
+[PluginMedia](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginMedia.kt) 负责原生请求的权限检查和重定向。宿主可按自身设置使用声明或进行独立检查。核验时 `OfficialAudioProbe` 读取前缀，由 `BoundedAudioRangeReader` 按需补读，`MediaExtractor` 尝试提取音轨和时长。在原版宿主中，插件既不控制核验开关，也看不到交付后的状态、重定向或失败通知。该路径在宿主拒绝后无法自行换格式或续址。不能从旧日志推断拒绝发生在第二次 GET、补读、容器识别还是时长检查。
 
 ### 本地复现
 

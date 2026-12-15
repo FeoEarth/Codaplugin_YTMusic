@@ -24,7 +24,7 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
   if (selection) for (const key of Object.keys(shape)) {
     if (/^reject9\d\d$/.test(key) && Number.isInteger(shape[key])) fields[key] = shape[key]
   }
-  for (const key of [...keys, 'web', 'requested', 'tier', 'selected', 'lastHttp', 'lastIssue', 'downgrade', 'seekRange', 'normalizedN', 'mediaHttp', 'reads', 'redirects', 'native', 'fallback', 'renewed', 'cache', 'videoTrack']) {
+  for (const key of [...keys, 'web', 'hostRefresh', 'boundedRanges', 'requested', 'tier', 'selected', 'lastHttp', 'lastIssue', 'downgrade', 'seekRange', 'normalizedN', 'mediaHttp', 'reads', 'redirects', 'native', 'fallback', 'renewed', 'cache', 'videoTrack']) {
     const value = shape[key]
     if (typeof value === 'boolean' || Number.isInteger(value)) fields[key] = value
   }

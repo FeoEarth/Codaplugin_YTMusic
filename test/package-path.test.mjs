@@ -438,8 +438,14 @@ test('Android export decoder keeps just the permitted delivery evidence', () => 
     '1 ERROR PLAYBACK player.error value=2004 trace=other',
     '2 ERROR PLAYBACK player.error value=2004 trace=private type=private',
     '3 INFO PERFORMANCE player.first_audio value=0 trace=other',
-    '4 INFO PERFORMANCE player.first_audio value=0 trace=private'].join('\n')))
-  assert.equal(events.length, 3)
+    '4 INFO PERFORMANCE player.first_audio value=0 trace=private',
+    '5 ERROR PLAYBACK plugin.media.http value=403 trace=other',
+    '6 ERROR PLAYBACK plugin.media.http value=403 trace=private',
+    '7 INFO PLAYBACK media.range.confirmed value=206 trace=private',
+    '8 INFO PERFORMANCE player.rebuffer elapsedMs=12457 trace=private',
+    '9 ERROR PLAYBACK plugin.media.http value=4037890 trace=private'].join('\n')))
+  assert.deepEqual(events.slice(3), [{ stage: 'HostStatus', http: 403 }, { stage: 'HostRange', http: 206 },
+    { stage: 'Rebuffer', ms: 12457 }])
   assert.deepEqual(events[2], { stage: 'FirstAudio' })
   assert.deepEqual(events[1], { stage: 'HostOpen', playerError: 2004 })
   assert.equal(decode(-677).hold, 'scheduled')

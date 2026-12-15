@@ -164,10 +164,15 @@ export class Client {
     return this.read('player', { videoId, isAudioOnly: true, ...(params && { params }) }, { fresh, deadline })
   }
 
-  retirePlayer(data: Raw) {
+  retirePlayer(target: Raw | string) {
+    let previous: Raw | undefined
     for (const [key, entry] of this.players) {
-      if (entry.data === data) this.players.delete(key)
+      if (typeof target === 'string' ? entry.data?.videoDetails?.videoId === target : entry.data === target) {
+        previous = entry.data
+        this.players.delete(key)
+      }
     }
+    return previous
   }
 
   // Only the already selected, validated media address is accepted here.
