@@ -1,6 +1,6 @@
-# 1.2.7 J 原生音频与宿主边界
+# 1.2.7 原生音频与宿主边界
 
-本次只交付独立插件。Android 源码、资源、构建配置、签名和插件协议均未修改，没有生成宿主 APK。实际出声仍待验收，见[验证记录](VERIFICATION.md)。安装后无需重新登录或增加新的域名权限。
+正式插件保留候选 J 的交付逻辑。[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)已单独提交到宿主主分支，解决扫描后无法回读已取得的文件头和索引的问题。该修复不改变插件协议，也不会随插件安装。本次未发布 APK。[验证记录](VERIFICATION.md) · [修复对照](docs/ANDROID_READER.md)
 
 ## 现有播放器能收到什么
 
@@ -64,7 +64,7 @@ Windows 没有本次可核对的宿主源码或二进制。插件不据平台名
 - Android 的 [PluginAudio](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginAudio.kt#L140-L241) 和 [MediaRequests](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/MediaRequests.kt#L22-L31) 负责解析描述、核验音轨和重建 GET。只保留固定标识、identity 编码、Range、If-Range。脚本自有 Cookie 和请求头不能转交。`PlaybackResolutionScheduler` 能识别 URL 有效期，`QueuePrefetcher` 决定预加载预算。播放失败重试时可能命中旧描述，正式协议也没有同资源续址回调。
 - 原版 Apple 的 `ScriptAudioSource`、`RemoteAudioSource` 和 `AudioFileStream` 路径支持单文件加载与定位。若扩展分段播放，需要专门的原生资源加载和播放通道，对每个子请求执行权限检查。HLS 还需要处理清单刷新、轨道选择和媒体分片。SABR 需要单独实现传输会话。插件未声明这些能力。
 
-## Android 可能涉及的文件，供修改前评估
+## 尚未实现的 Android 扩展
 
 **以下仅为范围说明，未实施，也不表示已经得到授权。** 路径相对于 `app/src/main/java/org/feoearth/coda/`。各项可单独评估，均应对所有平台插件通用。现有播放器验证、沙箱、网络域名授权、重定向检查和凭据隔离必须保留。
 

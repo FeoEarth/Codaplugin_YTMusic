@@ -1,24 +1,24 @@
 # YouTube Music for Coda
 
-独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选 J**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
+独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。当前稳定版为 **1.2.7**，使用 Coda 插件格式 1，要求宿主协议 0.1.7 或更高版本。插件由 TypeScript 构建为单个 JavaScript 入口，在 JavaScriptCore 或 QuickJS 上运行。
 
-**Android 原生播放验收失败。** 最近一次更新后 4 次取流全部失败，其中 3 次停在广告条件检查，1 次在插件交付后失败。没有已验证能解决这些问题的安装包。已在可查宿主读取器上[复现文件头回读失败](docs/ANDROID_READER.md)，真机的具体失败步骤仍未确认。
+**Android 播放**　用户已确认候选 J 在包含[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)的测试构建上可以播放。若旧版宿主在收到 HTTP 206 后核验失败，请使用包含该修复的 Coda 版本。单独更新插件无法更新宿主读取器。本次只发布插件。iOS、iPadOS 和 macOS 的实际出声尚待验证。
 
-候选 J 让 Android 宿主首先读取索引和签名关联信息完整的独立 AAC。插件和宿主因此少一次重复的首段请求。其他独立音频沿用 I 的受控预读和媒体重定向检查。备用 MP4 需经音轨表确认只有一条 AAC 且没有视频轨。必须由播放器处理广告、许可或分段传输的内容仍受限制。[原生播放和宿主范围](NATIVE_PLAYBACK.md) · [验证记录](VERIFICATION.md)
+1.2.7 沿用 J 的播放逻辑。对索引、签名关联字段和音轨信息一致的独立 AAC，Android 直接由宿主读取，省去一次插件预读。其他独立音频保留受控预读和重定向检查。备用 MP4 需确认只有一条 AAC 且没有视频轨。必须由播放器处理广告、许可或分段传输的内容仍受限制。[播放说明](NATIVE_PLAYBACK.md) · [验证记录](VERIFICATION.md)
 
 **登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在回到 YouTube Music 后点「完成」。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
 
 **Android 升级后登录报 `744`**　点「前往权限管理」→ 展开「高级网络设置」→ 在「网络权限」中单独开启 `www.youtube.com` → 点页顶「保存更改」→ 重新网页登录。保留原有域名授权，无需全部允许或重新安装。若已开启仍报错，请[检查对应的 HTTPS 地址授权](LOGIN.md#android-登录报-744)。
 
-**Android 安装候选 J**　可用本地文件覆盖安装。打开插件「权限管理」→「高级网络设置」→「网络权限」，检查 `*.googlevideo.com`，未授权时单独开启并「保存更改」。原有登录和播放授权保持不变，无需开启「所有公网域名」。`936` 表示此项读取被宿主拦截。`937` 表示服务器拒绝媒体请求，扩大域名权限无法解决。
+**Android 媒体权限**　打开插件「权限管理」→「高级网络设置」→「网络权限」，检查 `*.googlevideo.com`，未授权时单独开启并保存。无需开启「所有公网域名」。`936` 表示读取被宿主拦截。`937` 表示服务器拒绝媒体请求，扩大域名权限无法解决。
 
-**核对原生读取**　J 走原生 AAC 时，插件成功记录可能只有播放查询，媒体请求由宿主发起。如果出现 `lx.verify.fail`，查看同一时间的[网络诊断与播放器错误](DIAGNOSTICS.md#宿主核验失败)。无需退出账号。
+**核对原生读取**　走原生 AAC 时，插件成功记录可能只有播放查询，媒体请求由宿主发起。如果出现 `lx.verify.fail`，查看同一时间的[网络诊断与播放器错误](DIAGNOSTICS.md#宿主核验失败)。无需退出账号。
 
 **播放公开视频**　在 YouTube Music 的歌曲搜索中输入 `video: 关键词`，或粘贴 YouTube Music、YouTube 的 `watch` 链接或 `youtu.be` 分享链接。直接选择对应版本。一般歌曲搜索保留原有排序。
 
 **遇到 `913`**　YouTube 明确要求人机、年龄或内容验证。支持在取流时打开验证窗口的 Android 宿主可以显示对应的官方页面。完成后按「已完成验证，重新检查」。插件只用原会话重查一次。网页独立登录不会替换插件账号。宿主若拒绝打开，可在 Coda 的 YouTube Music 账号页重新网页登录，或用官方播放器。验证结果未必能跨会话生效。
 
-**播放受限时**　请保留提示开头的编号、`J-` 构建号和路径摘要。路径中单独的 `S` 表示已分离广告素材，`N` 表示已处理选中文件的 `n`。`D` 后面的数字表示跟随的媒体重定向次数。`948` 表示目标无法核实、发生循环或超过三跳。`922` 表示签名仍未解决。`923` 表示遇到广告流程且候选有待处理的签名，此时尚未尝试还原。`937` 表示媒体请求被拒绝。出现 403 时请保留提示开头和本次取流业务码，无法仅凭这一个状态确认平台拒绝的原因。播放失败不会自动换视频、打开外部播放器或要求在搜索框输入指令。[播放说明](PLAYBACK.md) · [诊断表](DIAGNOSTICS.md#播放与音质)
+**播放受限时**　请记录插件版本、宿主提交号和提示开头的业务码。`922` 表示签名仍未解决，`923` 表示遇到广告流程且候选有待处理的签名，`948` 表示重定向无法核实、循环或超过三跳。播放失败不会自动换视频或跳转外部播放器。旧版 `ytopen` 搜索指令已移除。[播放说明](PLAYBACK.md) · [诊断表](DIAGNOSTICS.md#播放与音质)
 
 **解析网站与播放器**　[对照 cobalt、Piped 和 Invidious](PLAYBACK.md#解析网站的交付方式)。插件不会向公共解析服务提交歌曲、账号或媒体地址。
 
@@ -26,8 +26,8 @@
 
 ## 安装与更新
 
-- [存档 · 未通过验收的 J · 55ea89383498](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/4970be0efae52c93e209132476e45a39f791b9d7/candidates/1.2.7-J-55ea89383498/youtube-music-1.2.7-J-55ea89383498.codaplugin) · [三个 SHA-256](candidates/1.2.7-J-55ea89383498/receipt.json) · [压缩包校验](candidates/1.2.7-J-55ea89383498/SHA256SUMS) · [源码提交](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/55ea89383498bb202611a997738e4a668ca93e8a)。Android 插件详情中的安装摘要应以 `1e25f9242c40` 开头。仓库根目录保留 D 的历史文件，不要从那里安装或订阅本分支。
-- [下载稳定版 1.2.6](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
+- [下载 YouTube Music 1.2.7](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.7/youtube-music.codaplugin) · [SHA-256](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.7/SHA256SUMS) · [GitHub Release](https://github.com/FeoEarth/Codaplugin_YTMusic/releases/tag/v1.2.7)
+- **从候选版升级**　Android 比较版本时会忽略 `-j.` 等预发布后缀。已装 1.2.7 候选版的用户可直接下载正式包，在插件设置中从本地文件覆盖安装。无需先卸载或退出登录。确认版本为 `1.2.7`，安装摘要以 `8013721f2608` 开头。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
 ```text
@@ -53,7 +53,7 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 
 正式版只申请 `net` 和 `ui.web`。宿主在隔离窗口中打开网页。插件校验 YouTube Cookie、活动账号和私有歌单库后，交由宿主保存凭据。切换账号或退出会清除旧会话缓存并废弃迟到响应。登录失败或取消不会弹出文件选择器。
 
-沿用 1.0.0 至 1.2.6 的会话格式和验证流程。候选 C 仅为 Android 媒体检查新增 `*.googlevideo.com`。Android 从更早版本升级时，已有的 `youtube.com` 授权不会覆盖 `www.youtube.com`。后者只用于查询当前频道列表。当前频道没有公开句柄时，插件会核对平台明确选中的身份。Android 登录失败时，查看导出记录中的[三位业务码](DIAGNOSTICS.md)即可定位失败阶段。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
+沿用 1.0.0 至 1.2.6 的会话格式和验证流程。1.2.7 为 Android 媒体检查新增 `*.googlevideo.com`。Android 从更早版本升级时，已有的 `youtube.com` 授权不会覆盖 `www.youtube.com`。后者只用于查询当前频道列表。当前频道没有公开句柄时，插件会核对平台明确选中的身份。Android 登录失败时，查看导出记录中的[三位业务码](DIAGNOSTICS.md)即可定位失败阶段。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
 
 只在媒体子域使用通配符。不申请全网权限、插件存储或独立密钥槽。共享 Cookie 罐始终关闭。仅匿名媒体 GET 可以逐跳核验并跟随同一文件的重定向。账号和 API 请求拒绝重定向。诊断只使用固定阶段、错误类别、状态码以及白名单内的结构名称、数量与布尔值。参见[故障排查](LOGIN.md)和[宿主协议限制](HOST_LIMITS.md)。
 
@@ -124,7 +124,7 @@ JSC=/path/to/jsc QJS=/path/to/qjs npm run engines
 
 ## 发布
 
-1.2.7 必须先通过 Coda 真实播放验收。候选测试期间仅运行本地构建，不执行下方的正式发布流程，不更新订阅。
+版本进入正式订阅前需要真实播放反馈。发布说明应区分实际测试过的插件和宿主组合、离线验证及未验证项目。
 
 插件版本独立于 Coda。同步修改 `package.json`、锁文件和 `plugin.json`，完成测试后执行 `npm run stage-release`，更新 `VERIFICATION.md` 的版本、链接与校验值，提交并推送到本仓库。使用 GitHub CLI 在本地发布新版本。
 
