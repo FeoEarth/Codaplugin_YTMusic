@@ -56,7 +56,6 @@ function asyncBridge(name, key, args) {
     if (partialLogin) result.cookies = result.cookies.slice(-1)
   }
   else if (name === 'ui.openExternal') {
-    if (args[0] !== 'https://music.youtube.com/watch?v=abcdefghijk') throw Error('external destination')
     opened++
     result = null
   }
@@ -65,6 +64,15 @@ function asyncBridge(name, key, args) {
     const body = init.url.startsWith('https://oauth2.googleapis.com/') ?
       Object.fromEntries(args[1].split('&').map(p => p.split('=').map(decodeURIComponent))) : JSON.parse(args[1] || '{}')
     if (init.url.startsWith('https://test.googlevideo.com/videoplayback?')) {
+      if (init.url.includes('id=sample')) {
+        if (init.cookies || init.redirect !== 'error' || init.headers.Range !== 'bytes=0-4095' ||
+            Object.keys(init.headers).length !== 1) throw Error('MP4 isolation')
+        const sample = mediaSamples[init.url.includes('id=sample2') ? 1 : 0]
+        const headers = { 'content-range': 'bytes 0-' + (sample.bytes.length - 1) + '/' + sample.size }
+        const body = android ? sample.base64 : new Uint8Array(sample.bytes)
+        Promise.resolve().then(() => turn('reply', [key, true, { status: 206, headers, body }]))
+        return
+      }
       if (!android || init.cookies || init.redirect !== 'error' || init.userAgent !== 'Coda Android' ||
           init.headers.Range !== 'bytes=0-4095' || Object.keys(init.headers).length !== 1) throw Error('media isolation')
       if (init.url.endsWith('&sig=renew1')) {
@@ -83,6 +91,17 @@ function asyncBridge(name, key, args) {
     }
     if (challenge && !prompts && init.url.includes('/player?')) {
       response = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } }
+    } else if (finiteVideo && init.url.includes('/player?') && /^d123456789[12]$/.test(body.videoId)) {
+      const muxed = body.videoId.endsWith('2')
+      const itag = muxed ? 18 : 140, mime = muxed ? 'video/mp4' : 'application/mp4'
+      const url = 'https://test.googlevideo.com/videoplayback?id=sample' + (muxed ? '2' : '1') +
+        '&expire=4102444800&mime=' + encodeURIComponent(mime) + '&itag=' + itag + '&sparams=id,itag,expire,mime&sig=sample'
+      response = { playabilityStatus: { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: {
+        audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
+      } } }, videoDetails: { videoId: body.videoId }, streamingData: { formats: [
+        { url, itag, mimeType: mime + '; codecs="' + (muxed ? 'avc1, ' : '') + 'mp4a.40.2"',
+          audioQuality: 'AUDIO_QUALITY_MEDIUM', bitrate: 2100000 }
+      ] } }
     } else if (finiteVideo && init.url.includes('/player?') && body.videoId === 'c1234567890') {
       const base = 'https://test.googlevideo.com/videoplayback?expire=4102444800&mime=audio%2Fmp4&itag=140&xtags='
       response = {
@@ -213,19 +232,22 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     if (choices.length !== 1 || !choices[0].restriction?.startsWith('[923] ')) throw Error('audio restriction')
     let playbackError
     try { await invoke('playback.audio@1', 'getAudioSource', [track, 'higher']) } catch (e) { playbackError = e }
-    if (playbackError?.code !== 'no-stream' || playbackError.details?.code !== 923 ||
+    if (playbackError?.code !== 'no-stream' || playbackError.details?.issue !== 923 ||
+        playbackError.details?.code !== (android && setup.pluginVersion.includes('-f.') ? -600 : 923) ||
         playbackError.details.structure?.cipher !== 1 || JSON.stringify(playbackError).includes('sensitive-signature')) {
       throw Error('lost playback diagnostic')
     }
-    const command = choices[0].restriction.match(/ytopen[0-9]{6}/)?.[0]
-    if (!command || opened) throw Error('external intent missing')
+    if (/ytopen|https?:/i.test(choices[0].restriction + lastToast)) throw Error('external hint')
     const suggested = await invoke('search@1', 'suggestions', ['ytopen', 5])
-    if (suggested.length !== 1 || suggested[0] !== command || opened) throw Error('external hint')
-    await invoke('search@1', 'searchSongs', [command, 2, 0])
-    await invoke('search@1', 'searchSongs', [command, 2, 0])
-    if (opened !== 1) throw Error('incorrect handoff count')
+    const catalog = await invoke('search@1', 'searchSongs', ['ytopen123456', 2, 0])
+    if (suggested[0] !== 'Test' || !catalog?.items?.length || opened) throw Error('search intercepted')
     blockedPlayer = false
     finiteVideo = true
+    const single = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'd1234567891' }, 'higher'])
+    if (single.format !== 'm4a' || single.bitrate || single.size !== mediaSamples[0].size) throw Error('MP4 track')
+    let mixed
+    try { await invoke('playback.audio@1', 'getAudioSource', [{ id: 'd1234567892' }, 'higher']) } catch (e) { mixed = e }
+    if (mixed?.details?.issue !== 941 || !mixed.details.structure.videoTrack) throw Error('unsafe muxed handoff')
     const resolved = await invoke('playback.audio@1', 'getAudioSource', [{ id: '12345678901' }, 'higher'])
     if (resolved.format !== 'm4a' || !resolved.url.endsWith('&sig=ready')) throw Error('signed VOD')
     if (android && !importing) {
@@ -253,7 +275,8 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
       const next = await search()
       if (next?.items?.length !== 1) throw Error('search after cancellation')
     }
+    if (opened) throw Error('unexpected external player')
     turn('deactivate', [])
-    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure + permission recovery') + ', playback restrictions, original audio' + (android ? ', same-track renewal' : ''))
+    print(result + (android ? ', cancel recovery' : '') + (importing ? '' : ', error details + channel structure + permission recovery') + ', playback restrictions, original audio, MP4 track inspection' + (android ? ', same-track renewal' : ''))
   })
   .catch(e => print('FAIL', e.code, e.message, e.stack))

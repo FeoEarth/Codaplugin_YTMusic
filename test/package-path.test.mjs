@@ -1,0 +1,206 @@
+// Invoke each archive's real manifest.main. All player/CDN responses here
+// are controlled fixtures. They cannot establish service or device playback.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { zipSync } from 'fflate'
+import { summarize, decode } from '../scripts/inspect-export.mjs'
+import { packageId } from '../scripts/package-id.mjs'
+import { bundle, host, manifest, reply } from './host.mjs'
+import { fixture } from './mp4-fixture.mjs'
+
+const f = manifest.version.includes('-f.')
+const build = f ? 'F-' + manifest.version.split('.').at(-1) : 'local'
+const song = { id: 'abcdefghijk' }
+const allowed = { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: {
+  audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
+} } }
+function file(itag, mime, codec, bitrate) {
+  const url = 'https://test.googlevideo.com/videoplayback?id=private&expire=4102444800&itag=' + itag +
+    '&mime=' + encodeURIComponent(mime) + '&sparams=id,expire,itag,mime&sig=private'
+  return { itag, url, mimeType: mime + '; codecs="' + codec + '"', audioQuality: 'AUDIO_QUALITY_MEDIUM', bitrate }
+}
+const opus = file(251, 'audio/webm', 'opus', 151000)
+const aac = file(140, 'audio/mp4', 'mp4a.40.2', 128000)
+const mp4 = file(140, 'application/mp4', 'mp4a.40.2', 1750000)
+const mixed = file(18, 'video/mp4', 'avc1,mp4a.40.2', 2100000)
+const wrap = ({ url, ...track }) => ({ ...track, signatureCipher: 'url=' +
+  encodeURIComponent(url.split('&sig=')[0]) + '&s=private' })
+const response = (adaptiveFormats, formats, extra) => ({
+  videoDetails: { videoId: song.id }, playabilityStatus: allowed, streamingData: { adaptiveFormats, formats }, ...extra
+})
+function run(data, media = () => { throw Error('unexpected') }, config = {}) {
+  return host(c => c.path === 'player' ? reply(data) : media(c), { platform: 'android', ...config })
+}
+const source = app => app.caps['playback.audio@1'].getAudioSource(song, 'higher')
+const tiers = app => app.caps['playback.audio@1'].qualityOptions(song)
+const paths = app => app.logs.filter(r => r[0] === 'YTM route')
+const clean = x => assert.doesNotMatch(JSON.stringify(x), /private|ytopen|https?:|googlevideo|abcdefghijk|SAPISID|Cookie|Bearer|@/i)
+const skip = !spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout?.includes(' aac ') &&
+  'FFmpeg encoder unavailable'
+function part(bytes, request, type = 'application/mp4') {
+  assert.equal(request.cookies, false)
+  assert.equal(request.redirect, 'error')
+  assert.deepEqual(Object.keys(request.headers), ['Range'])
+  const end = Math.min(request.headers.Range === 'bytes=0-4095' ? 4095 : 131071, bytes.length - 1)
+  return reply(bytes.subarray(0, end + 1), 206, {
+    'Content-Range': 'bytes 0-' + end + '/' + bytes.length, 'Content-Type': type
+  })
+}
+
+test('installed E digest identifies the exact old entry and its pre-CDN ad gate', async () => {
+  const e = packageId(readFileSync('candidates/1.2.7-E/youtube-music.codaplugin'))
+  assert.equal(e.archiveSha256, '65baeb7d1dcf37efc6f7b5a1d8e57d372a7d210fa1abf5893c2dcdec98df5a5d')
+  assert.equal(e.installedSha256, 'caee306bba785284a9a1a70d586d93c5581291f3e671910e3a501ffc771ac74b')
+  assert.equal(e.entrySha256, 'd29ae0930d022db33f9959af44dfb04986f4b58d09103f27106d8770a813d41f')
+  assert.match(bundle('legacyE').file(e.main), /ytopen/)
+  const app = run(response([wrap(aac)], [mixed], { adSlots: [{}] }), undefined,
+    { variant: 'legacyE', openExternal: async () => assert.fail() })
+  await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private', sid: 'private' })
+  await assert.rejects(source(app), err => err.details.code === 923 && err.details.structure.muxed === 1 &&
+    !err.details.structure.muxedEnabled)
+  assert.equal(app.calls.length, 1)
+  assert.equal(new URL(app.calls[0].url).host, 'music.youtube.com')
+  assert.ok(app.logs.some(([message]) => message.startsWith('[923]') && message.includes('ytopen')))
+})
+
+test('entry build, ad decision, withheld signatures and branch code are consistent', async () => {
+  const current = packageId(readFileSync(process.env.YTM_PACKAGE || 'dist/youtube-music.codaplugin'))
+  assert.equal(current.version, manifest.version)
+  if (f) assert.ok(current.sourceCommit.startsWith(build.slice(2)) && manifest.name.endsWith(build))
+  assert.doesNotMatch(bundle().file(current.main), /ytopen|\.openExternal\(/)
+  const data = response([wrap(opus), wrap(aac)], [wrap(mixed)], {
+    adSlots: [{ adSlotRenderer: { fulfillmentContent: { fulfilledLayout: {
+      playerBytesAdLayoutRenderer: { renderingContent: { instreamVideoAdRenderer: { title: 'private' } } }
+    } } } }],
+    adPlacements: [{ adPlacementRenderer: { renderer: { adBreakServiceRenderer: {} } } }]
+  })
+  for (const platform of ['android', 'ios', 'macos']) {
+    const app = run(data, undefined, { platform })
+    await assert.rejects(source(app), e => {
+      assert.equal(e.details.issue, 923)
+      assert.equal(e.details.code, platform === 'android' && f ? -615 : 923)
+      if (f) {
+        assert.equal(e.details.build, build)
+        assert.ok(e.message.includes(build + ' A1O1M0V1 G1/1'))
+      }
+      const s = e.details.structure
+      assert.equal(s.cipherHeld, 3)
+      assert.equal(s.cipherUnresolved, 0)
+      assert.equal(s.authorized, false)
+      clean([app.logs, e.message, e.details])
+      return true
+    })
+    assert.equal(app.calls.length, 1)
+    assert.deepEqual(paths(app).map(row => row[2]), ['source', 'selection', 'rejected'])
+    assert.ok(paths(app).every(row => row[1] === build))
+  }
+})
+
+test('AAC or Opus precedes MP4, bounded retries inspect a single AAC track and cache the actual selection', { skip }, async () => {
+  const bytes = fixture('audio')
+  const app = run(response([aac, opus], [mp4], { playerAds: [{ playerLegacyDesktopWatchAdsRenderer: {
+    showInstream: false
+  } }] }), call => call.url === mp4.url ? part(bytes, call) : reply(new Uint8Array(4096), 206, {
+    'Content-Range': 'bytes 0-4095/50000'
+  }))
+  const result = await source(app)
+  assert.equal(result.url, mp4.url)
+  assert.equal(result.format, 'm4a')
+  assert.equal(result.quality, 'higher')
+  assert.equal(result.bitrate, undefined)
+  assert.equal(result.size, bytes.length)
+  assert.equal((await tiers(app))[0].title, result.title)
+  assert.equal((await source(app)).url, result.url)
+  assert.deepEqual(app.calls.slice(1).map(c => c.url), [opus.url, aac.url, mp4.url])
+  assert.deepEqual(paths(app).filter(r => r[2] === 'range').map(r => r[3]), ['opus', 'aac', 'mp4'])
+  assert.equal(paths(app).at(-1)[4], 'cache')
+  clean(app.logs)
+})
+
+test('a verified mixed MP4 never reaches a v1 host, even when the content type claims audio', { skip }, async () => {
+  const bytes = fixture('video', 'audio')
+  for (const platform of ['ios', 'android', 'macos']) {
+    const app = run(response([], [mixed]), call => part(bytes, call, 'audio/mp4'), { platform })
+    await assert.rejects(source(app), e => {
+      assert.equal(e.details.issue, 941)
+      assert.equal(e.details.code, f && platform === 'android' ? -753 : 941)
+      assert.equal(e.details.structure.videoTrack, true)
+      clean([e.message, e.details])
+      return true
+    })
+    assert.match((await tiers(app))[0].restriction, /^\[941\]/)
+    assert.equal(app.calls.length, 2)
+    assert.ok(!paths(app).some(r => r[2] === 'prepared'))
+    if (platform === 'android') {
+      const mislabeled = run(response([aac], []), call => part(bytes, call, 'audio/mp4'))
+      await assert.rejects(source(mislabeled), e => e.details.issue === 941)
+    }
+    clean(app.logs)
+  }
+})
+
+test('a second bounded MP4 read must complete the very same file; a denial cannot start a new probe', { skip }, async () => {
+  const bytes = fixture('audio')
+  const at = bytes.indexOf('moov') - 4
+  const free = Buffer.alloc(4096)
+  free.writeUInt32BE(free.length)
+  free.write('free', 4)
+  const padded = Buffer.concat([bytes.subarray(0, at), free, bytes.subarray(at)])
+  for (const changed of [false, true]) {
+    const app = run(response([], [mp4]), c => {
+      const copy = Buffer.from(padded)
+      if (changed && c.headers.Range === 'bytes=0-131071') copy[500]++
+      return part(copy, c)
+    })
+    const [option] = await tiers(app)
+    if (changed) {
+      assert.match(option.restriction, /^\[940\]/)
+      await assert.rejects(source(app), e => e.details.issue === 940)
+    } else {
+      assert.equal(option.restriction, undefined)
+      assert.equal((await source(app)).url, mp4.url)
+    }
+    assert.deepEqual(app.calls.slice(1).map(c => c.headers.Range), ['bytes=0-4095', 'bytes=0-131071'])
+  }
+  for (const status of [401, 403, 429]) {
+    const app = run(response([aac], [mp4]), () => reply({}, status))
+    await assert.rejects(source(app), e => e.details.structure.mediaHttp === status)
+    assert.equal(app.calls.length, 2)
+  }
+})
+
+test('Android export decoder keeps just the permitted delivery evidence', () => {
+  const plugin = { id: 'youtube-music', member: 'playback.audio@1.getAudioSource', stage: 'Call', http: 200,
+    businessCode: -615, code: 'private', title: 'private' }
+  const rows = [{ ...plugin, id: 'other' }, { ...plugin, stage: 'Transfer', host: 'private.googlevideo.com',
+    businessCode: undefined }, plugin]
+  const bytes = Buffer.from(rows.map(p => JSON.stringify({ elapsedMs: 664, plugin: p, detail: 'private' })).join('\n'))
+  const result = summarize(zipSync({ 'coda.jsonl': bytes }))
+  assert.equal(result.length, 2)
+  assert.equal(result[0].target, 'cdn')
+  assert.deepEqual(result[1].result, { issue: 923, phase: 'ad-gate', mp4Candidate: true,
+    audioAllowed: true, instream: true, breakService: true })
+  assert.deepEqual(decode(-757), { issue: 941, phase: 'media', format: 'mp4', fallback: true })
+  assert.equal(decode(-635).issue, 922)
+  assert.equal(decode(-647).issue, 934)
+  assert.equal(decode(-620).issue, 920)
+  assert.equal(decode(-737).issue, 939)
+  assert.equal(decode(-999), undefined)
+  clean(result)
+})
+
+test('one distinct rendition of the same codec can recover a corrupt read, with no bitrate upgrade or retargeting', { skip }, async () => {
+  const bytes = fixture('audio')
+  const second = file(139, 'audio/x-m4a', 'mp4a.40.2', 99000)
+  const app = run(response([aac, second], [mixed]), call => call.url === second.url ? part(bytes, call, 'audio/x-m4a') :
+    reply(new Uint8Array(4096), 206, { 'Content-Range': 'bytes 0-4095/50000' }))
+  const picked = await source(app)
+  assert.equal(picked.bitrate, 99000)
+  assert.equal(picked.url, second.url)
+  assert.equal(picked.format, 'm4a')
+  assert.equal(app.calls.length, 3)
+  assert.equal((await tiers(app))[0].title, picked.title)
+  clean(app.logs)
+})

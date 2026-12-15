@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 
-// Exercise the host capability switch without enabling it in a release.
+// Inspect the same candidate plan that the packaged entry passes to media preflight.
 const { outputFiles } = await build({
   entryPoints: ['src/audio.ts'], bundle: true, platform: 'neutral', format: 'esm', write: false
 })
@@ -26,7 +26,7 @@ const allowed = { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRend
 const player = (streamingData, extra = {}) => ({
   videoDetails: { videoId: id }, playabilityStatus: allowed, streamingData, ...extra
 })
-const pick = (streaming, extra) => audio(player(streaming, extra), true, id, true)
+const pick = (streaming, extra) => audio(player(streaming, extra), true, id)
 function blocked(result, reason) {
   assert.equal(result.playable.length, 0)
   assert.equal(result.choices.length, 0)
@@ -36,11 +36,15 @@ function blocked(result, reason) {
   assert.doesNotMatch(JSON.stringify(result.shape), /private|abcdefghijk|googlevideo/i)
 }
 
-test('progressive AAC is opt-in and never inherits the video bitrate or size-based audio estimate', () => {
+test('progressive AAC requires inspection and never inherits the video bitrate or size-based audio estimate', () => {
   const data = player({ formats: [mp4] })
-  for (const android of [false, true]) blocked(audio(data, android, id), 905)
-  for (const flag of ['true', 'false', 1, {}]) blocked(audio(data, true, id, flag), 905)
-  const { choices, shape } = audio(data, true, id, true)
+  for (const android of [false, true]) {
+    const plan = audio(data, android, id)
+    assert.equal(plan.shape.pendingMP4, 1)
+    assert.equal(plan.shape.playable, 0)
+    assert.equal(plan.choices[0].inspect, true)
+  }
+  const { choices, shape } = audio(data, true, id)
   assert.equal(choices.length, 1)
   assert.equal(shape.muxed, 1)
   assert.equal(shape.signedAudio, 0)
@@ -67,12 +71,13 @@ test('progressive AAC is opt-in and never inherits the video bitrate or size-bas
 test('independent audio takes every usable tier before considering a progressive file', () => {
   const high = { ...mp4, audioQuality: 'AUDIO_QUALITY_HIGH' }
   const { choices, best } = pick({ formats: [high], adaptiveFormats: [aac, opus] })
-  assert.deepEqual(choices.map(t => t.itag), [251, 140])
+  assert.deepEqual(choices.map(t => t.itag), [251, 140, 18])
   assert.ok(best.every(t => !t.muxed))
   const [fallback] = pick({ formats: [mp4], adaptiveFormats: [{ ...aac, url: undefined }] }).choices
   assert.equal(fallback.muxed, true)
-  const [apple] = audio(player({ adaptiveFormats: [opus], formats: [mp4] }), false, id).best
-  assert.equal(apple.blocked, 927)
+  const apple = audio(player({ adaptiveFormats: [opus], formats: [mp4] }), false, id)
+  assert.equal(apple.best.find(t => !t.muxed).blocked, 927)
+  assert.equal(apple.shape.pendingMP4, 1)
   blocked(pick({ adaptiveFormats: [mp4] }), 905)
   for (const mimeType of ['video/mp4', 'video/mp4; codecs="avc1.42001E"', 'video/mp4; codecs="mp4a.40.2"',
     'video/mp4; codecs="avc1, unknown"', 'video/mp4; codecs="avc1,mp4a.40.2"; codecs="mp4a.40.2"',

@@ -1,13 +1,11 @@
 import type { Capabilities, Song } from '../sdk/coda'
 import type { Client } from './client'
 import { type Collection, parseItems, videoId } from './items'
-import type { OfficialPlayer } from './official'
 import { collect, page, shelf, token } from './pages'
 import { errorCode, findAll, first, label, str } from './tree'
 
 const videos = 'EgWKAQIQAWoMEA4QChADEAQQCRAF'
 const videoPrefix = /^(?:video|mv|视频|影片)[:：]\s*/i
-const command = /^ytopen\d*$/i
 const filters = {
   songs: 'EgWKAQIIAWoMEA4QChADEAQQCRAF',
   albums: 'EgWKAQIYAWoMEA4QChADEAQQCRAF',
@@ -26,7 +24,7 @@ function linkId(input: string) {
   return ids.length === 1 ? videoId(ids[0].slice(2)) : ''
 }
 
-export function search(api: Client, official: OfficialPlayer): Capabilities {
+export function search(api: Client): Capabilities {
   async function lookup(ids: string[], deadline?: number) {
     const found = []
     for (let i = 0; i < ids.length; i += 50) {
@@ -62,13 +60,9 @@ export function search(api: Client, official: OfficialPlayer): Capabilities {
       type Item = Collection[K][number]
       if (!keyword.trim() || limit <= 0) return page<Item>([], 0, 0)
       const term = keyword.trim()
-      if (command.test(term)) {
-        if (kind === 'songs' && offset === 0) await official.open(term.toLowerCase())
-        return page<Item>([], 0, 0)
-      }
       const video = videoPrefix.test(term)
       const text = term.replace(videoPrefix, '').trim()
-      if (!text || command.test(text) || video && kind !== 'songs') return page<Item>([], 0, 0)
+      if (!text || video && kind !== 'songs') return page<Item>([], 0, 0)
       if (serviceLink.test(text)) {
         const id = linkId(text)
         if (!id || offset !== 0 || kind !== 'songs') return page<Item>([], 0, 0)
@@ -105,7 +99,6 @@ export function search(api: Client, official: OfficialPlayer): Capabilities {
       async suggestions(keyword, limit) {
         const input = keyword.trim().replace(videoPrefix, '').trim()
         if (!input || limit <= 0 || serviceLink.test(input)) return []
-        if (command.test(input)) return videoPrefix.test(keyword.trim()) ? [] : official.complete(input.toLowerCase())
         const prefix = videoPrefix.test(keyword.trim()) ? 'video: ' : ''
         const d = await api.read('music/get_search_suggestions', { input }, { deadline: Date.now() + 7500 })
         if (!Array.isArray(d.contents)) api.fail('invalid-response')

@@ -23,8 +23,13 @@ export function knownContainer(itag?: number) {
   if ([18, 22, 37, 38].includes(itag)) return 'video/mp4'
 }
 
-function codec(f: Raw, muxed: boolean) {
-  const [type, ...params] = str(f.mimeType).toLowerCase().split(';').map(x => x.trim())
+export function container(mime: string) {
+  return ['audio/x-m4a', 'audio/m4a'].includes(mime) ? 'audio/mp4' : mime
+}
+
+function codec(f: Raw, muxed: boolean, inspect: boolean) {
+  const [mime, ...params] = str(f.mimeType).toLowerCase().split(';').map(x => x.trim())
+  const type = container(mime)
   const codecs = params.filter(x => /^codecs\b/.test(x))
   if (codecs.length > 1) return
   const value = codecs[0]?.match(/^codecs\s*=\s*(?:"([^"]+)"|([\w.]+))$/)
@@ -38,7 +43,7 @@ function codec(f: Raw, muxed: boolean) {
   if (f.width || f.height || f.qualityLabel) return
   if (codecs.length) {
     if (names.length !== 1) return
-    if (type === 'audio/mp4' && aac.test(names[0])) return 'AAC'
+    if ((type === 'audio/mp4' || inspect) && aac.test(names[0])) return 'AAC'
     if (type === 'audio/webm' && names[0] === 'opus') return 'Opus'
     return
   }
@@ -48,7 +53,7 @@ function codec(f: Raw, muxed: boolean) {
   if (type === 'audio/webm') return 'Opus'
 }
 
-function format(raw: Raw, muxed: boolean) {
+function format(raw: Raw, muxed: boolean, inspect = muxed) {
   const track = raw.audioTrack, tags = audioTags(raw)
   const original = tags?.get('acont') === 'original'
   const variant = tags?.get('acont') || 'original'
@@ -57,7 +62,7 @@ function format(raw: Raw, muxed: boolean) {
   const malformed = track != null && (typeof track !== 'object' || Array.isArray(track) ||
     track.id != null && typeof track.id !== 'string' ||
     track.audioIsDefault != null && !defaultTrack && !notDefault)
-  return { raw, muxed, codec: codec(raw, muxed), itag: metric(raw.itag), trackId: str(track?.id),
+  return { raw, muxed, inspect, codec: codec(raw, muxed, inspect), itag: metric(raw.itag), trackId: str(track?.id),
     original, variant, defaultTrack, language: tags?.get('lang'), drc: raw.isDrc === true || tags?.get('drc') === '1',
     alternate: !tags || malformed || variant !== 'original' || !original && notDefault }
 }
@@ -83,20 +88,24 @@ export function formats(media?: Raw) {
   const manifest = (f: Raw) => /^(?:audio|application)\/(?:[\w.-]*mpegurl|dash\+xml)(?:;|$)/i.test(str(f.mimeType))
   const manifests = all.filter(manifest).length
   const audio = all.filter(f => /^audio\//i.test(str(f.mimeType)) && !manifest(f)).map(f => format(f, false))
+  // A generic MP4 or a video MIME with a single AAC declaration is a
+  // hypothesis. Only an actual audio-only initialization can confirm it.
+  const mp4 = all.filter(f => /^(?:application|video)\/mp4\b/i.test(str(f.mimeType)))
+    .map(f => format(f, false, true)).filter(f => f.codec === 'AAC')
   // Muxed files are progressive formats. Never promote video-only DASH entries.
   const muxed = regular.filter(f => /^video\/mp4\b/i.test(str(f.mimeType)))
     .map(f => format(f, true)).filter(f => f.codec)
-  return { audio, muxed, adaptive, regular, all, manifests }
+  return { audio, mp4, muxed, adaptive, regular, all, manifests }
 }
 
-export function metrics({ raw, muxed }: Format) {
+export function metrics({ raw, inspect }: Format) {
   const size = metric(raw.contentLength), durationMs = metric(raw.approxDurationMs)
   // The file size, bitrate and averageBitrate include the video in a progressive
   // file. Only use an explicit audio bitrate in bps or the service's audio tier.
   const audioRate = metric(raw.audioBitrate)
   const fileRate = metric(raw.averageBitrate) ?? metric(raw.bitrate)
   const valid = audioRate && audioRate >= 8000 && audioRate <= 1024000 && (!fileRate || audioRate < fileRate)
-  const reported = muxed ? (valid ? audioRate : undefined) : fileRate
-  const bitrate = reported ?? (!muxed && size && durationMs ? positive(Math.round(size / durationMs * 8000)) : undefined)
+  const reported = inspect ? (valid ? audioRate : undefined) : fileRate
+  const bitrate = reported ?? (!inspect && size && durationMs ? positive(Math.round(size / durationMs * 8000)) : undefined)
   return { size, durationMs, bitrate, estimated: !!bitrate && !reported, tier: quality(raw, bitrate) }
 }

@@ -1,27 +1,43 @@
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { packageId, sha } from './package-id.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { zipSync } from 'fflate'
 
-const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const read = path => JSON.parse(readFileSync(path, 'utf8'))
 const format = obj => JSON.stringify(obj, null, 2) + '\n'
 const manifest = read('plugin.json')
 const { id, name, version, author, repository } = manifest
 assert.equal(version, read('package.json').version)
 assert.equal(sha(readFileSync('sdk/coda.d.ts')), 'e3d6f99096381d57af2e6767c75d23265165ccacba126be380bd1e178caf087e')
+const candidate = process.argv.includes('--candidate')
+function revision() {
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+  assert.equal(git('status', '--porcelain', '--untracked-files=normal'), '', 'Commit the complete source before packaging a candidate')
+  const head = git('rev-parse', 'HEAD')
+  assert.match(head, /^[0-9a-f]{40}$/)
+  return head
+}
+const commit = candidate ? revision() : undefined
+const buildId = commit ? 'F-' + commit.slice(0, 12) : ''
 async function bundle(entry, path, variant) {
   const output = await build({
     entryPoints: [entry], bundle: true, platform: 'neutral', target: ['es2020', 'safari16'],
     format: 'cjs', charset: 'utf8', write: false, legalComments: 'none',
-    banner: { js: '// SPDX-License-Identifier: AGPL-3.0-or-later\n// Source: ' + repository + '/tree/v' + version }
+    define: { __YTM_BUILD__: JSON.stringify(buildId) },
+    banner: { js: '// SPDX-License-Identifier: AGPL-3.0-or-later\n// Source: ' + repository + '/tree/' + (commit ?? 'v' + version) }
   })
   const files = { 'index.js': output.outputFiles[0].contents }
   for (const file of ['plugin.json', 'locales/en.json', 'locales/zh-Hans.json', 'locales/zh-Hant.json', 'LICENSE', 'THIRD_PARTY.md']) {
     files[file] = readFileSync(file)
   }
-  if (variant) {
+  if (commit) {
+    const marked = read('plugin.json')
+    marked.version = version + '-f.' + commit.slice(0, 12)
+    marked.name += ' ' + buildId
+    files['plugin.json'] = Buffer.from(format(marked))
+  } else if (variant) {
     // Alternate entry points share the account schema, never the interactive permissions.
     const options = read(variant)
     const alternate = read('plugin.json')
@@ -46,6 +62,17 @@ async function bundle(entry, path, variant) {
   writeFileSync('dist/' + path, bytes)
   console.log(path, sha(bytes))
   return bytes
+}
+
+if (commit) {
+  const file = id + '-' + version + '-' + buildId + '.codaplugin'
+  const archive = await bundle('src/index.ts', 'candidate/' + file)
+  const receipt = packageId(archive)
+  assert.equal(receipt.sourceCommit, commit)
+  writeFileSync('dist/candidate/receipt.json', format({ file, ...receipt }))
+  writeFileSync('dist/candidate/SHA256SUMS', receipt.archiveSha256 + '  ' + file + '\n')
+  console.log('Installed SHA-256', receipt.installedSha256)
+  process.exit(0)
 }
 
 if (process.argv.includes('--oauth-experiment')) {

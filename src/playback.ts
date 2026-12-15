@@ -3,7 +3,7 @@ import { mediaDelivery } from './media'
 import { replacement, resources, selectTier } from './resource'
 import { Issue } from './delivery'
 import type { Client } from './client'
-import type { OfficialPlayer } from './official'
+import { type Shape, build, exportedIssue, formatOf, labelPath, route } from './playback-trace'
 import { videoId } from './items'
 import { type Raw, errorCode, label, str } from './tree'
 
@@ -33,18 +33,20 @@ const errors: Record<Issue, [string, string?]> = {
   [Issue.MediaTransport]: ['network', 'media-transport'],
   [Issue.MediaStatus]: ['no-stream', 'media-status'],
   [Issue.MediaBytes]: ['no-stream', 'media-bytes'],
-  [Issue.AudioUnconfirmed]: ['no-stream', 'player-unconfirmed']
+  [Issue.AudioUnconfirmed]: ['no-stream', 'player-unconfirmed'],
+  [Issue.VideoTrack]: ['no-stream', 'player-video-track'], [Issue.Inspect]: ['no-stream', 'player-inspect']
 }
 
-function explanation(api: Client, code: Issue, command?: string) {
+function explanation(api: Client, code: Issue, shape: Shape = {}) {
   const [kind, message] = errors[code]
-  const hint = command ? api.text('player-open') + ' ' + command + ' · ' : ''
-  return '[' + code + '] ' + hint + api.text(message || kind)
+  return '[' + code + '] ' + labelPath(shape) + api.text(message || kind)
 }
 
-function reject(api: Client, code: Issue, structure: Record<string, number | boolean> = {}): never {
-  api.coda.log.warn('YTM player', code, JSON.stringify(structure))
-  throw api.coda.sources.error(errors[code][0], explanation(api, code), { code, structure })
+function reject(api: Client, issue: Issue, structure: Shape = {}): never {
+  const code = exportedIssue(api, issue, structure)
+  route(api, 'rejected', structure, 'none', issue)
+  const details = { code, issue, structure, ...(build && { build }) }
+  throw api.coda.sources.error(errors[issue][0], explanation(api, issue, structure), details)
 }
 
 // Classify only an actual refusal. A Premium upsell, an account badge,
@@ -115,7 +117,7 @@ async function readPlayer(api: Client, id: string, confirm?: () => Promise<boole
   return data
 }
 
-export function playback(api: Client, official: OfficialPlayer, verify?: Verification): Capabilities {
+export function playback(api: Client, verify?: Verification): Capabilities {
   let noticeAfter = 0, promptAfter = 0
   const describe = resources(api)
   async function available(id: string, confirm?: () => Promise<boolean>, deadline?: number) {
@@ -142,27 +144,17 @@ export function playback(api: Client, official: OfficialPlayer, verify?: Verific
       if ((e as Raw)?.details?.code === Issue.Verification &&
           (prompted || Date.now() >= promptAfter) && Date.now() >= noticeAfter) {
         noticeAfter = Date.now() + 300_000
-        const key = official.offer(id)
-        const hint = key ? ' ' + api.text('player-open') + ' ' + key : ''
-        try { api.coda.ui.toast('[913] ' + api.text('player-verify') + hint) } catch { /* optional UI */ }
+        try { api.coda.ui.toast(explanation(api, Issue.Verification)) } catch { /* optional UI */ }
       }
       throw e
     }
   }
   const media = mediaDelivery(api)
   const reports = new Map<string, { url: string, until: number, cpn?: string }>()
-  const external = [Issue.Ads, Issue.AdsAndCipher, Issue.Cipher, Issue.License, Issue.ServerAbr, Issue.Manifest,
-    Issue.Live, Issue.InvalidEnvelope, Issue.AudioUnconfirmed, Issue.MediaDenied, Issue.MediaBytes]
-  function unavailable(id: string, code: Issue, shape: Record<string, number | boolean>): never {
-    // Android may never open the quality picker. Offer an explicit handoff
-    // without launching a page because of a background source probe.
-    if (String(api.coda.device.platform) === 'android' && Date.now() >= noticeAfter &&
-        (external.includes(code) || code === Issue.MediaPermission)) {
-      const command = code === Issue.MediaPermission ? '' : official.offer(id)
-      if (command || code === Issue.MediaPermission) {
-        noticeAfter = Date.now() + 30_000
-        try { api.coda.ui.toast(explanation(api, code, command)) } catch { /* optional UI */ }
-      }
+  function unavailable(code: Issue, shape: Shape): never {
+    if (String(api.coda.device.platform) === 'android' && Date.now() >= noticeAfter) {
+      noticeAfter = Date.now() + 30_000
+      try { api.coda.ui.toast(explanation(api, code, shape)) } catch { /* optional UI */ }
     }
     return reject(api, code, shape)
   }
@@ -175,48 +167,69 @@ export function playback(api: Client, official: OfficialPlayer, verify?: Verific
         const resource = await available(id)
         const { best, playable, reason, shape } = resource
         api.check()
+        route(api, 'options', shape)
         if (!best.length) return reject(api, reason, shape)
+        // A host may filter restricted qualities before requesting playback.
+        // Confirm a single pending MP4 if there is no independent audio.
+        const pending = playable[playable.length - 1]
+        let probeIssue: Issue | undefined
+        if (pending?.inspect && !media.previous(resource, pending)) {
+          const path = { ...shape }
+          const result = await media.select(resource, pending, Date.now() + 4500, path)
+          api.check()
+          if ('issue' in result) {
+            probeIssue = result.issue
+            route(api, 'rejected', { ...path, mediaHttp: result.http }, 'mp4', result.issue)
+          } else route(api, 'prepared', path, formatOf(result.source.format))
+        }
         const options = best.map(({ quality, title, blocked }) => {
           const choice = playable.find(t => t.quality === quality)
           const checked = choice && media.previous(resource, choice)
-          if (!checked) return { quality, title, blocked }
+          if (!checked) return { quality, title, blocked: choice?.inspect ? (choice === pending && probeIssue || Issue.Inspect) : blocked }
           return 'issue' in checked ? { quality, title, blocked: checked.issue }
             : { quality, title: checked.source.title || title, blocked }
         })
-        const command = options.every(t => t.blocked) && options.some(t => t.blocked && external.includes(t.blocked)) && official.offer(id)
         return options.map(({ quality, title, blocked }) => blocked
-          ? { quality, title, restriction: explanation(api, blocked, command || undefined) } : { quality, title })
+          ? { quality, title, restriction: explanation(api, blocked, shape) } : { quality, title })
       },
       async getAudioSource(song, requested) {
         const id = song.id || ''
+        route(api, 'source', {})
         reports.delete(id)
         let resource = await resolve(id)
         api.check()
+        const path: Shape = { ...resource.shape }
         const choice = selectTier(resource, requested)
-        if (typeof choice === 'number') return unavailable(id, choice, resource.shape)
+        route(api, 'selection', path, typeof choice === 'number' ? 'none' : formatOf(choice.source.format),
+          typeof choice === 'number' ? choice : 0)
+        if (typeof choice === 'number') return unavailable(choice, path)
         // Spend at most one media budget on the initial read, a possible
         // container fallback OR one same-track renewal. No client polling.
         const deadline = Date.now() + 6500
-        let result = await media.select(resource, choice, deadline)
+        let result = await media.select(resource, choice, deadline, path)
         api.check()
         if ('issue' in result && !result.alternate && (result.http === 410 || result.issue === Issue.Expiry) &&
             choice.itag && deadline - Date.now() > 750) {
+          path.renewed = true
+          route(api, 'renew', path, formatOf(choice.source.format), result.issue)
           api.retirePlayer(resource.data)
           // Only discard this exact old response. Other consumers can join
           // the normal read for its successor, with independent cancellation.
           const fresh = await available(id, undefined, deadline)
           const same = replacement(resource, choice, fresh)
-          if (typeof same === 'number') return unavailable(id, same, fresh.shape)
+          Object.assign(path, fresh.shape)
+          if (typeof same === 'number') return unavailable(same, path)
           resource = fresh
-          result = await media.select(fresh, same, deadline, false)
+          result = await media.select(fresh, same, deadline, path, false)
           api.check()
         }
-        if ('issue' in result) return unavailable(id, result.issue, { ...resource.shape, mediaHttp: result.http })
+        if ('issue' in result) return unavailable(result.issue, { ...path, mediaHttp: result.http })
         const { tracking } = resource
         if (api.user && tracking) {
           reports.set(id, { url: tracking, cpn: result.cpn, until: Date.now() + 10 * 60 * 1000 })
           if (reports.size > 16) reports.delete(reports.keys().next().value!)
         }
+        route(api, 'prepared', path, formatOf(result.source.format))
         return result.source
       }
     },

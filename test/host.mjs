@@ -8,7 +8,9 @@ export function bundle(variant = 'web') {
   if (!bundles.has(variant)) {
     const filename = { web: 'youtube-music.codaplugin', import: 'advanced/youtube-music-import.codaplugin',
       experiment: 'experiments/oauth.codaplugin' }[variant]
-    const archive = unzipSync(readFileSync('dist/' + filename))
+    const path = variant === 'legacyE' ? 'candidates/1.2.7-E/youtube-music.codaplugin'
+      : variant === 'web' && process.env.YTM_PACKAGE || 'dist/' + filename
+    const archive = unzipSync(readFileSync(path))
     const file = path => Buffer.from(archive[path]).toString()
     bundles.set(variant, { filename, archive, file, manifest: JSON.parse(file('plugin.json')) })
   }
@@ -30,12 +32,13 @@ export function prefix(format = 'm4a') {
 
 export function host(handler, { lang = 'en', platform = 'ios', openWebSession, openExternal,
   variant = 'web', inputs = [], files, timer = setTimeout, clock } = {}) {
-  const { file } = bundle(variant)
+  const { file, manifest } = bundle(variant)
   const table = JSON.parse(file('locales/' + lang + '.json'))
   const logs = []
   const calls = []
   let definition
   const coda = {
+    plugin: { id: manifest.id, version: manifest.version },
     sources: {
       register(def) {
         if (definition) throw new Error('Duplicate registration')
@@ -64,7 +67,7 @@ export function host(handler, { lang = 'en', platform = 'ios', openWebSession, o
     i18n: { language: () => lang, text: k => table[k] ?? k }
   }
   const module = { exports: {} }
-  runInNewContext(file('index.js'), { module, setTimeout: timer, clearTimeout, ...(clock && { Date: clock }) }, { timeout: 5000 })
+  runInNewContext(file(manifest.main), { module, setTimeout: timer, clearTimeout, ...(clock && { Date: clock }) }, { timeout: 5000 })
   const dispose = module.exports.activate(coda)
   if (!definition) throw new Error('activate did not register synchronously')
   return { get caps() { return definition.capabilities }, definition, calls, logs, dispose }

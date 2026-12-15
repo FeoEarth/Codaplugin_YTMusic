@@ -6,7 +6,10 @@ function inactiveAd(item: Raw) {
   const config = item.playerLegacyDesktopWatchAdsRenderer
   if (!config || typeof config !== 'object' || Array.isArray(config) ||
       !Object.keys(item).every(k => k === 'playerLegacyDesktopWatchAdsRenderer' || k === 'trackingParams')) return false
-  return config.showInstream === false && config.showCompanion === false && !config.useGut &&
+  // Proto JSON can omit a false companion flag. Do not infer a disabled
+  // in-stream path from omission or disregard any positive ad signal.
+  return config.showInstream === false && (config.showCompanion === false || config.showCompanion === undefined) &&
+    (config.useGut === false || config.useGut === undefined) &&
     Object.keys(config).every(k => ['showInstream', 'showCompanion', 'useGut', 'playerAdParams', 'gutParams'].includes(k))
 }
 

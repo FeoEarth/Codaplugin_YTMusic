@@ -58,10 +58,8 @@ test('production, optional import and local OAuth experiment have separate entry
   for (const path of Object.keys(archive).filter(k => k.endsWith('.json'))) {
     assert.doesNotMatch(file(path), /webview\.json|request\.json|callback\.json|files\.pick|pick-session|pick-request|pick-callback|Google Cloud/i)
   }
-  // The official handoff is the only external call site in either release.
   for (const js of [web, bundle('import').file('index.js')]) {
-    assert.equal(js.match(/\.openExternal\(/g)?.length, 1)
-    assert.match(js, /\.openExternal\(origin \+ "\/watch\?v=" \+ item\.id\)/)
+    assert.doesNotMatch(js, /openExternal|ytopen|player-open/i)
   }
   const checks = readFileSync('dist/SHA256SUMS', 'utf8')
   for (const variant of ['import', 'experiment']) {
@@ -85,7 +83,7 @@ test('production, optional import and local OAuth experiment have separate entry
   }
 })
 
-test('localized risk notices cover service terms, accounts and playback and the handoff fits the Android picker', () => {
+test('localized risk notices cover service terms, accounts and playback and restrictions fit the Android picker', () => {
   for (const variant of ['web', 'import']) for (const lang of ['zh-Hans', 'zh-Hant', 'en']) {
     const app = bundle(variant)
     const text = app.manifest.sources[0].enableNotice[lang]
@@ -93,8 +91,9 @@ test('localized risk notices cover service terms, accounts and playback and the 
       assert.match(text, key)
     }
     const table = JSON.parse(app.file('locales/' + lang + '.json'))
+    assert.ok(!('player-open' in table))
     for (const issue of ['live', 'ads', 'drm', 'cipher', 'ads-cipher', 'manifest', 'unconfirmed', 'envelope']) {
-      const line = '[923] ' + table['player-open'] + ' ytopen123456 · ' + table['player-' + issue]
+      const line = '[923] ' + table['player-' + issue]
       assert.ok(line.length <= 120, lang + ': ' + issue)
     }
   }

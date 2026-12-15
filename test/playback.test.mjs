@@ -83,7 +83,7 @@ test('ten source calls and four quality queries for a blocked track share data b
     assert.ok(tiers.every(x => x.restriction.startsWith('[923] ') && !x.url))
     safe(app, tiers)
   }
-  const shape = JSON.parse(app.logs.find(row => row[0] === 'YTM player')[2])
+  const shape = JSON.parse(app.logs.find(row => row[0] === 'YTM route' && row[2] === 'rejected')[6])
   assert.equal(shape.cipher, 4)
   assert.equal(shape.direct, 0)
   assert.equal(shape.adSlots, 2)
@@ -185,7 +185,7 @@ test('only usable per-format metadata can estimate a missing rate, without chang
   const limited = appFor(player([{ ...sized, ...signed, bitrate: undefined }], { adSlots: [{}] }))
   assert.match((await options(limited))[0].restriction, /^\[923\]/)
   await denied(limited, 923)
-  const shape = JSON.parse(limited.logs.find(row => row[0] === 'YTM player')[2])
+  const shape = JSON.parse(limited.logs.find(row => row[0] === 'YTM route' && row[2] === 'rejected')[6])
   assert.equal(shape.tiers, 1)
   assert.equal(shape.playable, 0)
   assert.equal(shape.restricted, 1)
@@ -532,9 +532,7 @@ test('verification denial or unsupported UI preserves 913 and one redacted hint 
     const hints = app.logs.filter(row => row[0].startsWith('[913]'))
     assert.equal(hints.length, 1)
     assert.ok(hints[0][0].length <= 150)
-    const key = hints[0][0].match(/ytopen\d{6}/)[0]
-    await app.caps['search@1'].searchSongs(key, 1, 0)
-    assert.equal(opened, 1)
+    assert.doesNotMatch(hints[0][0], /ytopen|private|https?:/i)
   }
 })
 

@@ -102,7 +102,7 @@ test('permission denial is not a CDN response and can be resolved without a new 
   }
 })
 
-test('CDN refusals stop delivery across formats, suppress reports and allow an explicit official handoff only', async () => {
+test('CDN refusals stop delivery across formats, suppress reports and never launch a player', async () => {
   for (const status of [401, 403]) {
     const opened = []
     const app = appFor(() => reply('private-details', status), [aac, opus], { openExternal: async url => opened.push(url) })
@@ -119,9 +119,7 @@ test('CDN refusals stop delivery across formats, suppress reports and allow an e
     await start(app)
     assert.equal(app.calls.length, 2)
     assert.equal(opened.length, 0)
-    const key = restriction.match(/ytopen\d{6}/)[0]
-    await app.caps['search@1'].searchSongs(key, 10, 0)
-    assert.deepEqual(opened, ['https://music.youtube.com/watch?v=' + song.id])
+    assert.doesNotMatch(restriction, /ytopen|https?:/i)
     safe(app)
   }
 })

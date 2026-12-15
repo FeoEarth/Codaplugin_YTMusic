@@ -1,7 +1,7 @@
 // Real, anonymous Music search -> packaged plugin -> CDN Range -> PCM.
 // No fixtures, account state, media files, redirects or signed URLs in argv.
 import { execFile, spawnSync } from 'node:child_process'
-import { host, reply } from '../test/host.mjs'
+import { host, reply, manifest } from '../test/host.mjs'
 import { guest } from './guest.mjs'
 import { fullMetadata, fullPlayback, mediaURL, ProofError, rangeBytes, sourceFormat } from './playback-proof.mjs'
 
@@ -87,14 +87,18 @@ async function check(track, song) {
 const app = host(async call => {
   if (stopped) stop()
   if (call.path === '/videoplayback') {
-    if (platform !== 'android' || call.method !== 'GET' || call.cookies !== false || call.redirect !== 'error' ||
-        call.userAgent !== 'Coda Android' || Object.keys(call.headers).length !== 1 || call.headers.Range !== 'bytes=0-4095' ||
-        !sourceFormat(player, selected, call.url)) throw Error()
+    const expanded = call.headers.Range === 'bytes=0-131071'
+    const file = sourceFormat(player, selected, call.url)
+    if (!file || call.method !== 'GET' || call.cookies !== false || call.redirect !== 'error' ||
+        call.userAgent !== (platform === 'android' ? 'Coda Android' : undefined) ||
+        Object.keys(call.headers).length !== 1 || !expanded && call.headers.Range !== 'bytes=0-4095' ||
+        platform !== 'android' && !/^(application|video)\/mp4/.test(file.mimeType) ||
+        expanded && (!prefix || app.calls.at(-2)?.url !== call.url)) stop()
     prefixes++
     const fields = new URL(call.url).searchParams
     console.log('  Music', fields.get('c') === 'WEB_REMIX', 'client version', fields.has('cver'), 'playback nonce', fields.has('cpn'))
-    prefix = undefined
-    prefix = await range(call.url, 0, 4095, 'prefix')
+    if (!expanded) prefix = undefined
+    prefix = await range(call.url, 0, expanded ? 131071 : 4095, 'prefix', prefix?.total)
     return reply(prefix.media, prefix.status, { 'Content-Range': prefix.contentRange })
   }
   if (!['search', 'music/get_queue', 'player'].includes(call.path)) stop()
@@ -127,7 +131,7 @@ try {
   const query = requested ? 'https://music.youtube.com/watch?v=' + requested : 'video: Audio Library instrumental music'
   const { items } = await search.searchSongs(query, requested ? 1 : 12, 0)
   if (requested && (items.length !== 1 || items[0].id !== requested)) throw Error()
-  console.log('Guest', platform, full ? 'full' : 'sample', 'exact selection', !!requested, 'video results', items.length)
+  console.log('Guest', platform, manifest.version, full ? 'full' : 'sample', 'exact selection', !!requested, 'video results', items.length)
   for (const song of items) {
     const start = Date.now()
     selected = song.id
@@ -135,8 +139,8 @@ try {
     try {
       const track = await audio.getAudioSource(song, 'exhigh')
       const original = sourceFormat(player, selected, track.url)
-      if (!original || !['m4a', 'mp4', 'opus'].includes(track.format)) throw Error()
-      if (platform === 'android') {
+      if (!original || !['m4a', 'opus'].includes(track.format)) throw Error()
+      if (platform === 'android' || prefix) {
         if (!prefix || app.calls.at(-1)?.url !== track.url) throw Error()
         verified++
       }
@@ -164,7 +168,10 @@ try {
     } catch (e) {
       if (!['network', 'no-stream', 'membership-required', 'region-blocked', 'auth-required',
         'verification-required', 'refused', 'rate-limited', 'not-found'].includes(e.code)) throw e
-      console.log('  limited', Number(e.details?.code) || 0)
+      const s = e.details?.structure
+      console.log('  limited', Number(e.details?.issue || e.details?.code) || 0, 'export', Number(e.details?.code) || 0)
+      if (s) console.log('  AAC/Opus/MP4/mixed', s.aac, s.opus, s.mp4, s.muxed,
+        'in-stream/breaks', s.instream, s.breaks, 'signatures held/unresolved', s.cipherHeld, s.cipherUnresolved)
       if (e.code === 'verification-required') {
         console.log('  verification notice', app.logs.some(row => row[0].startsWith('[913]')))
       }

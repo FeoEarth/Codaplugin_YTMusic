@@ -1,6 +1,6 @@
 import { envelope } from './envelope'
 import { mediaSignature } from './media-signature'
-import { knownContainer, metric } from './formats'
+import { container, knownContainer, metric } from './formats'
 import { type Raw, rows, str } from './tree'
 
 export const enum Issue {
@@ -13,7 +13,7 @@ export const enum Issue {
   Codec = 927, UnsafeUrl = 928, Expiry = 929, AlternateTrack = 930,
   Headers = 931, GuestPermission = 932, MusicPermission = 933, AudioUnconfirmed = 934,
   InvalidEnvelope = 935, MediaPermission = 936, MediaDenied = 937, MediaTransport = 938,
-  MediaStatus = 939, MediaBytes = 940
+  MediaStatus = 939, MediaBytes = 940, VideoTrack = 941, Inspect = 942
 }
 
 export function count(value: unknown) {
@@ -137,7 +137,11 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
   const mime = fields.get('mime'), itag = metric(fields.get('itag')), size = metric(fields.get('clen'))
   const declared = metric(f.itag), type = str(f.mimeType).split(';')[0].trim().toLowerCase()
   const expected = knownContainer(declared ?? itag)
-  if (mime != null && mime.toLowerCase() !== type || expected && expected !== type) return Issue.UnsafeUrl
+  const actual = container(type)
+  if (mime != null && container(mime.toLowerCase()) !== actual) return Issue.UnsafeUrl
+  // A generic MP4 can carry a known AAC representation. Its signed MIME
+  // must still match and the track table will be inspected before delivery.
+  if (expected && expected !== actual && !(actual === 'application/mp4' && expected === 'audio/mp4')) return Issue.UnsafeUrl
   // FormatId.itag is a positive int32. A CDN file length is a byte count.
   if (f.itag != null && (!declared || declared > 0x7fffffff)) return Issue.UnsafeUrl
   if (fields.has('itag') && (!itag || itag > 0x7fffffff || declared && itag !== declared)) return Issue.UnsafeUrl

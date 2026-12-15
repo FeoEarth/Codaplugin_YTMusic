@@ -63,6 +63,8 @@ SDK v1 的 `AudioSource` 交付单一媒体地址。没有 YouTube 官方播放�
 `LoginDestination.kt` 仅在未设置 Cookie 和回调前缀时接受确认按钮。`PluginWebClient.kt` 的手动确认只返回初始来源和空 Cookie 数组。窗口不注入用户会话，也不把网页凭据导入插件。确认后按原身份、原曲目重新查询一次。若服务要求同一浏览器的 Cookie 或播放器证明，这一信号无法满足要求。`getAudioSource` 可能由宿主预取或换源触发。SDK 没有前台手势标记，最终是否打开由宿主决定。
 Android 网页版通过 `timeoutMs` 请求 60 秒，但实际等待还有外层时限。[CodaCalls](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/CodaCalls.kt#L73) 允许 60 秒，[PluginAudio.deadline](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginAudio.kt#L246) 将订阅者等待限制在 30 秒以内。[LxRequestScheduler](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/LxRequestScheduler.kt#L545) 到期会取消该等待。若后续宿主仅开放弹窗且沿用这些时限，首次请求、人工验证和重新查询合计超过 30 秒仍可能被取消。插件无法延长宿主外层时限。
 
-### 官方播放器
+### 原生播放与诊断
 
-`ui.openExternal` 仅用于用户在同一运行实例提交音质提示里的临时指令。Android 可能要求确认，Apple 端可以直接交给系统。该接口没有向插件回传浏览器播放状态的通道。预加载、换源、音质查询、输入建议和下载探测都不会自动打开外部浏览器。宿主若不显示受限档位、回收插件运行实例或未把指令交给该插件的歌曲搜索，入口可能不可用。此时可直接使用官方客户端。插件未声明任何新增 SDK 能力。
+宿主 `2834483ac051` 来自用户导出的环境头。GitHub 对该提交返回 422，本地也没有对应对象。只读核对的 Android 源码版本为 `db4752722bea`，不能断言两版行为完全相同。该版本没有向插件声明可禁用视频轨的能力。主播放器与 AutoMix 的默认渲染器、混合容器码率及下载处理仍需要宿主支持。插件仅将通过约束的单音轨文件交给播放器。插件没有外部播放器指令。
+
+Android 的 `PluginSessions.kt` 丢弃脚本日志，`PluginLogFields.kt` 仅导出白名单字段。`LoginFeedback.kt` 接受 -999 到 999 的整数业务码。候选 F 用有限的负码记录失败路径。安装页的 SHA-256 按 `PluginArchive.kt` 对已安装文件计算，详见[诊断与导出](DIAGNOSTICS.md)。

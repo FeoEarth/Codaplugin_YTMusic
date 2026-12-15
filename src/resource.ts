@@ -33,9 +33,7 @@ export function resources(api: Client) {
   const cache = new WeakMap<Raw, Resource>()
   function describe(id: string, data: Raw) {
     const config = api.playerConfig(data)
-    // Neither of the v1 hosts advertises an audio-only renderer for mixed
-    // MP4, a manifest reader, or a SABR data source. Never infer one from OS.
-    const tracks = audio(data, android, id, false, config.signatureTimestamp)
+    const tracks = audio(data, android, id, config.signatureTimestamp)
     const account = api.user && responseKey(api.coda, data)
     const seconds = data.streamingData?.expiresInSeconds
     const until = seconds == null ? Infinity : config.receivedAt + Number(seconds) * 1000
@@ -78,7 +76,7 @@ export function replacement(old: Resource, track: Choice, next: Resource): Choic
   if (!track.itag) return Issue.Expiry
   const same = next.choices.find(t => t.itag === track.itag && t.trackId === track.trackId &&
     t.language === track.language && t.variant === track.variant && t.drc === track.drc &&
-    t.muxed === track.muxed && t.quality === track.quality &&
+    t.inspect === track.inspect && t.muxed === track.muxed && t.quality === track.quality &&
     t.source.format === track.source.format && t.source.size === track.source.size &&
     t.source.durationMs === track.source.durationMs)
   if (!same) return Issue.AlternateTrack

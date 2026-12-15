@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { test } from 'node:test'
+import { host, reply } from './host.mjs'
 import { guest } from '../scripts/guest.mjs'
 import { fullMetadata, fullPlayback, mediaURL, rangeBytes, sourceFormat } from '../scripts/playback-proof.mjs'
 
@@ -93,7 +94,33 @@ for (const format of ['m4a', 'mp4', 'opus']) {
       rangeBytes(result, start, end, media.length)
       return result.media
     }
-    const info = { ...meta, size: media.length, format }
+    let info = { ...meta, size: media.length, format }
+    if (format !== 'mp4') {
+      // Feed the very same generated object to the packaged resolver and
+      // decoder. m4a exercises a non-audio MIME and a split moov box.
+      const opus = format === 'opus'
+      const mime = opus ? 'audio/webm' : 'application/mp4'
+      const itag = opus ? 251 : 140
+      const mediaUrl = 'https://test.googlevideo.com/videoplayback?expire=4102444800&id=test&itag=' + itag +
+        '&mime=' + encodeURIComponent(mime) + '&sparams=id,expire,itag,mime&sig=test'
+      const item = { ...file, itag, contentLength: String(media.length), url: mediaUrl,
+        mimeType: mime + '; codecs="' + (opus ? 'opus' : 'mp4a.40.2') + '"', audioQuality: 'AUDIO_QUALITY_MEDIUM' }
+      const data = { ...player, playabilityStatus: { status: 'OK', audioOnlyPlayability: {
+        audioOnlyPlayabilityRenderer: { audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED' }
+      } }, streamingData: { [opus ? 'adaptiveFormats' : 'formats']: [item] } }
+      const app = host(call => {
+        if (call.path === 'player') return reply(data)
+        assert.equal(call.url, mediaUrl)
+        const end = Math.min(media.length - 1, call.headers.Range === 'bytes=0-4095' ? 4095 : 131071)
+        return reply(media.subarray(0, end + 1), 206, { 'Content-Type': mime,
+          'Content-Range': 'bytes 0-' + end + '/' + media.length })
+      }, { platform: 'android' })
+      const prepared = await app.caps['playback.audio@1'].getAudioSource(song, 'higher')
+      assert.equal(prepared.url, mediaUrl)
+      assert.equal(prepared.format, format)
+      info = fullMetadata(song, data, prepared, media.length)
+      app.dispose()
+    }
     const { pcm, ranges } = await fullPlayback(info, read)
     assert.ok(Math.abs(pcm.length / 2 - 60 * 48000) < 2048)
     assert.ok(ranges >= 4)

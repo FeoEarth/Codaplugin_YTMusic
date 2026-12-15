@@ -12,6 +12,7 @@
     "stage-release": "npm test && node scripts/stage-release.mjs",
     "verify-published": "node scripts/verify-published.mjs",
     "build": "npm run check && node scripts/build.mjs",
+    "build:candidate": "npm run check && node scripts/build.mjs --candidate",
     "build:oauth": "node scripts/build.mjs --oauth-experiment",
     "test": "npm run build && npm run build:oauth && node --test test/*.test.mjs",
     "engines": "node scripts/engines.mjs",

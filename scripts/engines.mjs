@@ -3,6 +3,10 @@ import { spawnSync } from 'node:child_process'
 import { bundle } from '../test/host.mjs'
 import { testEnvelope } from '../test/envelope.mjs'
 
+import { fixture } from '../test/mp4-fixture.mjs'
+
+const samples = [fixture('audio'), fixture('video', 'audio')].map(bytes =>
+  ({ bytes: [...bytes.subarray(0, 4096)], base64: bytes.subarray(0, 4096).toString('base64'), size: bytes.length }))
 const common = readFileSync('test/contract.js', 'utf8')
 const preloadTest = readFileSync('test/bridge.js', 'utf8')
 const sdk = process.env.CODA_ROOT
@@ -17,13 +21,13 @@ for (const variant of ['web', 'import']) for (const [engine, platform, preload] 
   [process.env.QJS || 'qjs', 'android', androidJS]
 ]) {
   const { file, manifest } = bundle(variant)
-  const script = file('index.js')
+  const script = file(manifest.main)
   const setup = { pluginID: manifest.id, pluginVersion: manifest.version, hostVersion: '0.1.7',
     sources: { [manifest.id]: manifest.sources[0] }, device: { platform }, language: 'en',
     locales: { en: JSON.parse(file('locales/en.json')) } }
   const filename = 'dist/test-' + platform + '.js'
   const pieces = preloadTest.split('// HOST PRELOAD')
-  const code = ['const sampleEnvelope = ' + JSON.stringify(testEnvelope(33, 32)), 'const testVariant = ' + JSON.stringify(variant), 'const setup = ' + JSON.stringify(setup), common, pieces[0], preload,
+  const code = ['const mediaSamples = ' + JSON.stringify(samples), 'const sampleEnvelope = ' + JSON.stringify(testEnvelope(33, 32)), 'const testVariant = ' + JSON.stringify(variant), 'const setup = ' + JSON.stringify(setup), common, pieces[0], preload,
     pieces[1], '(function(){\n' + script + '\n})()', pieces[2]].join('\n;\n')
   try {
     writeFileSync(filename, code)

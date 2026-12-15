@@ -61,7 +61,11 @@ export function fullMetadata(song, player, track, size) {
   const f = sourceFormat(player, song.id, track.url)
   const ms = Number(player?.videoDetails?.lengthSeconds) * 1000
   const duration = Number(f?.approxDurationMs ?? track.durationMs ?? ms)
-  if (!f || !formats.has(track.format) || formats.get(track.format) !== f.mimeType?.split(';')[0].trim().toLowerCase() ||
+  const mime = f?.mimeType?.split(';')[0].trim().toLowerCase()
+  const mp4 = track.format === 'm4a' && (['audio/m4a', 'audio/x-m4a'].includes(mime) ||
+    ['video/mp4', 'application/mp4'].includes(mime) && player.playabilityStatus.audioOnlyPlayability &&
+      /\bmp4a\.40\.(?:2|5|29)\b/i.test(f.mimeType))
+  if (!f || !formats.has(track.format) || (!mp4 && formats.get(track.format) !== mime) ||
       player.videoDetails.isLive || player.videoDetails.isUpcoming ||
       !Number.isSafeInteger(size) || size <= 0 || size > 64 * MiB ||
       [track.size, f.contentLength].some(x => x != null && Number(x) !== size) ||

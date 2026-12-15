@@ -1,10 +1,29 @@
-# YouTube Music 1.2.7 真机候选 E
+# YouTube Music 1.2.7 真机候选 F
 
 **尚未通过 Coda 原生播放验收。** 以下记录来自 2026-12-14 至 15 日（UTC）的独立插件测试。正式版仍为 1.2.6，未发布新标签、Release 或订阅更新。没有构建或推送 Android 宿主，也没有运行 GitHub Actions。
 
-[手动安装候选 E](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/7a1831cae380b18ae100dde942618022c86433ac/candidates/1.2.7-E/youtube-music.codaplugin) · [SHA-256](candidates/1.2.7-E/SHA256SUMS) · [完整源码](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/7a1831cae380b18ae100dde942618022c86433ac) · [原生音频及宿主范围](NATIVE_PLAYBACK.md)
+## 真机 E 的交付故障
 
-安装包 `youtube-music.codaplugin` 的 SHA-256 为 `65baeb7d1dcf37efc6f7b5a1d8e57d372a7d210fa1abf5893c2dcdec98df5a5d`。请使用 `candidates/1.2.7-E/` 下的文件。根目录旧包与校验清单保留候选 D 的状态。候选分支不用于订阅。
+Android 导出中记录的宿主为 `0.1.7-beta.3 (10)`、`2834483ac051`。只读的本地仓库与远端提交查询均未取得该对象，GitHub API 返回 422。宿主检查以 `db4752722bea` 为参照。插件 SHA-256 由用户从真机提供，日志本身没有这个值。
+
+| 核对项 | 结果 |
+| --- | --- |
+| E 的 Android 安装内容摘要 | `caee306bba785284a9a1a70d586d93c5581291f3e671910e3a501ffc771ac74b`，与设备一致 |
+| E 的候选目录 ZIP | `65baeb7d1dcf37efc6f7b5a1d8e57d372a7d210fa1abf5893c2dcdec98df5a5d` |
+| E 的 `plugin.json.main` | `index.js`，151641 字节，`d29ae0930d022db33f9959af44dfb04986f4b58d09103f27106d8770a813d41f` |
+| 仓库根目录 D 的安装内容摘要 | `6253ea0806af493c49c430aaf10f5566f80de36495744e52a29733b55634437f` |
+| 实际播放调用 | 一次 Music 传输，405 ms HTTP 200。QuickJS 在 662 ms 返回 `no-stream` 和 923，调用总计 664 ms。没有 CDN 传输事件 |
+
+从 `f44fdfa880c45096581774aa723e93892f078a59` 在两处独立构建，与 E 的 ZIP 完全一致。`index.js` 的 `activate` 注册 `playback.audio@1`，`getAudioSource` 经 `resources` 调用 `audio`。E 把混合 MP4 开关写成 `false`，旧格式单测直接传入 `true`。E 只对独立音频选档，广告判断会阻止 `s` 还原，所有候选都待处理时在 `media.select` 前返回 923。D 和 E 都有旧网页提示。离线回放 E 的真实打包入口可复现这条控制流。原导出不包含播放器响应，无法确认那一次的广告类型、数量或签名是否本可解析。
+
+F 的候选包通过 `npm run build:candidate` 由单独的源码提交生成。详见[构建复现](README.md)和[诊断说明](DIAGNOSTICS.md#候选-f-的路径摘要)。原生输出仍待设备验收。宿主仓库未修改，未创建宿主构建，也未运行 GitHub Actions。
+
+## 历史基线 · 候选 E
+
+候选 E 的归档保留在 `candidates/1.2.7-E/`。下表与后续记录属于旧构建。
+
+
+安装包 `youtube-music.codaplugin` 的 SHA-256 为 `65baeb7d1dcf37efc6f7b5a1d8e57d372a7d210fa1abf5893c2dcdec98df5a5d`。
 
 ## 真实网络与设备
 

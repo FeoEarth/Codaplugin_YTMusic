@@ -68,54 +68,35 @@ test('pasted YouTube links resolve only the exact video and drop tracking and pl
   assert.doesNotMatch(JSON.stringify([app.logs, app.calls]), /private/)
 })
 
-test('only an exact, one-time local song search can open an official player, never a probe, retry or suggestion', async () => {
+test('restricted sources never launch a player or inject commands into search', async () => {
   for (const lang of ['en', 'zh-Hans', 'zh-Hant']) {
     const opened = []
-    const app = host(() => reply(blocked), { lang, openExternal: async url => opened.push(url) })
+    const app = host(c => {
+      if (c.path === 'player') return reply(blocked)
+      if (c.path === 'music/get_search_suggestions') {
+        return reply({ contents: [{ searchSuggestionRenderer: { suggestion: { simpleText: 'suggestion' } } }] })
+      }
+      if (c.path === 'search') return reply(shelf)
+      throw Error('Unexpected request')
+    }, { lang, platform: 'android', openExternal: async () => opened.push('external'),
+      openWebSession: async () => opened.push('web') })
     const audio = app.caps['playback.audio@1'], search = app.caps['search@1']
     const [tier] = await audio.qualityOptions({ id })
-    const key = tier.restriction.match(/ytopen\d{6}/)?.[0]
-    assert.ok(key && tier.restriction.length <= 120)
-    assert.equal((await audio.qualityOptions({ id }))[0].restriction, tier.restriction)
+    assert.match(tier.restriction, /^\[923\] /)
+    assert.ok(tier.restriction.length <= 120)
+    assert.doesNotMatch(tier.restriction, /ytopen|private|abcdefghijk|https:/i)
     await assert.rejects(audio.getAudioSource({ id }, 'higher'), e => e.details.code === 923)
-    await search.suggestions(key, 2)
-    await search.searchSongs(key, 1, 1)
-    await search.searchSongs(key.slice(0, -1), 1, 0)
-    await search.searchAlbums(key, 1, 0)
-    assert.equal(opened.length, 0)
-    await Promise.all([search.searchSongs(key, 2, 0), search.searchSongs(key, 2, 0)])
     await app.caps['reports@1'].reportPlayback({ type: 'start', song: { id } })
-    assert.deepEqual(opened, ['https://music.youtube.com/watch?v=' + id])
     assert.equal(app.calls.length, 1)
-    assert.doesNotMatch(JSON.stringify(app.logs), /ytopen|private|abcdefghijk|https:/)
+    assert.equal((await search.suggestions('ytopen', 2))[0], 'suggestion')
+    assert.equal(app.calls.at(-1).json.input, 'ytopen')
+    for (const query of ['ytopen123456', 'video: ytopen123456']) {
+      assert.equal((await search.searchSongs(query, 1, 0)).items[0].id, id)
+      assert.equal(app.calls.at(-1).json.query, 'ytopen123456')
+    }
+    assert.deepEqual(opened, [])
+    assert.doesNotMatch(JSON.stringify(app.logs), /ytopen|private|abcdefghijk|https:/i)
   }
-})
-
-test('official handoff is session-local, expires once consumed, and never reflects browser errors', async () => {
-  let attempts = 0
-  const app = host(() => reply(blocked), { openExternal: async () => { attempts++; throw Error('private URL') } })
-  const key = async () => (await app.caps['playback.audio@1'].qualityOptions({ id }))[0].restriction.match(/ytopen\d{6}/)[0]
-  const open = code => app.caps['search@1'].searchSongs(code, 1, 0)
-  const guest = await key()
-  await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private-1', sid: 'private-2' })
-  await open(guest)
-  assert.equal(attempts, 0)
-  const account = await key()
-  await assert.rejects(open(account), e => e.code === 'cancelled' && !e.message.includes('private'))
-  await open(account)
-  assert.equal(attempts, 1)
-})
-
-test('stale player commands do not launch a browser or go to the service', async () => {
-  let now = Date.now(), attempts = 0
-  const clock = class extends Date { static now() { return now } }
-  const app = host(() => reply(blocked), { clock, openExternal: async () => { attempts++ } })
-  const [tier] = await app.caps['playback.audio@1'].qualityOptions({ id })
-  const key = tier.restriction.match(/ytopen\d{6}/)[0]
-  now += 301000
-  await app.caps['search@1'].searchSongs(key, 1, 0)
-  assert.equal(attempts, 0)
-  assert.equal(app.calls.length, 1)
 })
 
 test('matching gets missing metadata from a single bounded queue read by ID, never by position', async () => {
@@ -189,41 +170,4 @@ test('same-video play button params are transient, never taken from suggestion, 
   await app.caps['search@1'].searchSongs('another', 1, 0)
   assert.equal(await player(), undefined)
   assert.doesNotMatch(JSON.stringify(app.logs), /private-/)
-})
-
-test('local ytopen completion is unique, session-scoped and never launches a page by itself', async () => {
-  const opened = []
-  let now = Date.now()
-  const clock = class extends Date { static now() { return now } }
-  const app = host(c => reply({ ...blocked, videoDetails: { videoId: c.json.videoId } }),
-    { platform: 'android', openExternal: async url => opened.push(url), clock })
-  const search = app.caps['search@1']
-  const choices = app.caps['playback.audio@1']
-  const offer = async id => (await choices.qualityOptions({ id }))[0].restriction.match(/ytopen\d{6}/)[0]
-  assert.equal((await search.suggestions('ytopen', 4)).length, 0)
-  const one = await offer(id)
-  assert.deepEqual([...(await search.suggestions(' YTOPEN ', 4))], [one])
-  assert.deepEqual([...(await search.suggestions(one.slice(0, -1), 4))], [one])
-  for (const query of [one, 'video: ' + one, '影片：ytopen']) {
-    assert.equal((await search.suggestions(query, 5)).length, 0)
-  }
-  assert.equal((await search.suggestions('ytopen', 0)).length, 0)
-  await search.searchSongs('video: ' + one, 5, 0)
-  await search.searchSongs('ytopen', 5, 0)
-  assert.equal(app.calls.length, 1)
-  const two = await offer('12345678901')
-  assert.equal((await search.suggestions('ytopen', 5)).length, 0)
-  assert.equal(opened.length, 0)
-  await search.searchSongs(one, 5, 0)
-  assert.deepEqual(opened, ['https://music.youtube.com/watch?v=' + id])
-  assert.deepEqual([...(await search.suggestions('ytopen', 5))], [two])
-  now += 301000
-  assert.equal((await search.suggestions('ytopen', 5)).length, 0)
-  assert.equal(app.calls.length, 2)
-  await offer(id)
-  await app.caps['auth@1'].restoreSession({ userid: '@private', api: 'private-a', sid: 'private-b' })
-  assert.equal((await app.caps['search@1'].suggestions('ytopen', 5)).length, 0)
-  await assert.rejects(search.suggestions('ytopen', 5), e => e.code === 'cancelled')
-  assert.ok(app.calls.every(c => c.path === 'player'))
-  assert.doesNotMatch(JSON.stringify(app.logs), /ytopen|private|abcdefghijk|https:/)
 })

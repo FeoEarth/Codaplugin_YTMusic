@@ -162,10 +162,11 @@ export class Client {
 
   // Only the already selected, validated media address is accepted here.
   // Match the Android host's media transport. Never use account headers.
-  async mediaPrefix(url: string, deadline: number) {
+  async mediaPrefix(url: string, deadline: number, expanded = false) {
     if (!mediaURL(url)) this.fail('invalid-response')
-    return this.request(url, { method: 'GET', userAgent: androidAgent,
-      headers: { Range: 'bytes=0-4095' } }, false, Math.min(deadline, Date.now() + 3500))
+    const android = String(this.coda.device.platform) === 'android'
+    return this.request(url, { method: 'GET', ...(android && { userAgent: androidAgent }),
+      headers: { Range: expanded ? 'bytes=0-131071' : 'bytes=0-4095' } }, false, Math.min(deadline, Date.now() + 3500))
   }
 
   browse(browseId: string, params?: string, fresh = false) {
