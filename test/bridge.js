@@ -126,6 +126,12 @@ function asyncBridge(name, key, args) {
         streamingData: { adaptiveFormats: [{ mimeType: 'audio/mp4', itag: 140, bitrate: 128000,
           signatureCipher }] }
       }
+      if (body.videoId === 'b1234567890') {
+        response.playabilityStatus.audioOnlyPlayability = { audioOnlyPlayabilityRenderer: {
+          audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
+        } }
+        Object.assign(response, pairedSlots)
+      }
     } else if (blockedPlayer && init.url.includes('/player?')) {
       response = { playabilityStatus: { status: 'OK' }, adSlots: [{}], streamingData: { adaptiveFormats: [
         { mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128000, signatureCipher: 's=sensitive-signature&url=' + encodeURIComponent('https://test.googlevideo.com/videoplayback?id=test') }
@@ -233,7 +239,7 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     let playbackError
     try { await invoke('playback.audio@1', 'getAudioSource', [track, 'higher']) } catch (e) { playbackError = e }
     if (playbackError?.code !== 'no-stream' || playbackError.details?.issue !== 923 ||
-        playbackError.details?.code !== (android && setup.pluginVersion.includes('-f.') ? -600 : 923) ||
+        playbackError.details?.code !== (android && setup.pluginVersion.includes('-g.') ? -600 : 923) ||
         playbackError.details.structure?.cipher !== 1 || JSON.stringify(playbackError).includes('sensitive-signature')) {
       throw Error('lost playback diagnostic')
     }

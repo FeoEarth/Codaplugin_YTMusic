@@ -1,54 +1,5 @@
-import { type Raw, findAll, rows, positive } from './tree'
-
-// The legacy renderer is also sent as an empty ad configuration. An actual
-// slot, a service break, an enabled ad path or an unknown shape needs the UI.
-function inactiveAd(item: Raw) {
-  const config = item.playerLegacyDesktopWatchAdsRenderer
-  if (!config || typeof config !== 'object' || Array.isArray(config) ||
-      !Object.keys(item).every(k => k === 'playerLegacyDesktopWatchAdsRenderer' || k === 'trackingParams')) return false
-  // Proto JSON can omit a false companion flag. Do not infer a disabled
-  // in-stream path from omission or disregard any positive ad signal.
-  return config.showInstream === false && (config.showCompanion === false || config.showCompanion === undefined) &&
-    (config.useGut === false || config.useGut === undefined) &&
-    Object.keys(config).every(k => ['showInstream', 'showCompanion', 'useGut', 'playerAdParams', 'gutParams'].includes(k))
-}
-
-function entries(value: unknown) {
-  return Array.isArray(value) ? value.length : value ? 1 : 0
-}
-
-function emptyForecast(item: Raw) {
-  const placement = item.adPlacementRenderer
-  const renderer = placement?.renderer
-  const forecast = renderer?.clientForecastingAdRenderer
-  // A configured break around a forecast is still a scheduled placement.
-  return (!placement?.config || typeof placement.config === 'object' && !Object.keys(placement.config).length) &&
-    !!forecast && typeof forecast === 'object' && !Array.isArray(forecast) &&
-    !Object.keys(forecast).length && Object.keys(renderer).length === 1 &&
-    Object.keys(placement).every(k => ['renderer', 'config', 'trackingParams'].includes(k)) &&
-    Object.keys(item).length === 1
-}
-
-export function advertising(data: Raw) {
-  const adSlots = entries(data.adSlots), adPlacements = entries(data.adPlacements), playerAds = entries(data.playerAds)
-  const inactive = rows(data.playerAds).filter(inactiveAd).length
-  const forecasts = rows(data.adPlacements).filter(emptyForecast).length
-  // An in-stream creative and its controls are separate, fulfilled slots.
-  // Neither count tells us what the official player actually displayed.
-  const layouts = rows(data.adSlots).map(entry => {
-    const slot = entry.adSlotRenderer
-    return slot?.fulfillmentContent?.fulfilledLayout ?? slot?.fulfilledLayout
-  }).filter(Boolean)
-  const instream = layouts.filter(layout => {
-    const renderer = layout.playerBytesAdLayoutRenderer
-    return renderer?.renderingContent?.instreamVideoAdRenderer || renderer?.instreamVideoAdRenderer
-  }).length
-  const overlays = layouts.filter(layout =>
-    layout.inPlayerAdLayoutRenderer?.renderingContent?.instreamAdPlayerOverlayRenderer).length
-  const breaks = rows(data.adPlacements).filter(entry => !!entry.adPlacementRenderer?.renderer?.adBreakServiceRenderer).length
-  return { adSlots, adPlacements, playerAds, inactive, forecasts, filled: layouts.length, instream, overlays, breaks,
-    needsAdPlayer: !!(adSlots || adPlacements > forecasts || playerAds > inactive || entries(data.adBreaks)) }
-}
+import { type Raw, findAll, positive } from './tree'
+import { advertising } from './ad-slots'
 
 export function live(data: Raw) {
   const video = data.videoDetails
@@ -66,13 +17,15 @@ export function live(data: Raw) {
 export function playerContext(data: Raw, id: string) {
   const status = data.playabilityStatus, video = data.videoDetails
   const grant = status?.audioOnlyPlayability?.audioOnlyPlayabilityRenderer
+  const ads = advertising(data)
+  const matched = video?.videoId === id
+  const audioOnlyAllowed = grant?.audioOnlyAvailability === 'FEATURE_AVAILABILITY_ALLOWED'
+  const separateAd = ads.skippable && matched && audioOnlyAllowed && status?.status === 'OK'
   return {
-    matched: video?.videoId === id,
-    audioOnlyPlayabilityRenderer: !!grant,
-    audioOnlyAllowed: grant?.audioOnlyAvailability === 'FEATURE_AVAILABILITY_ALLOWED',
+    matched, audioOnlyPlayabilityRenderer: !!grant, audioOnlyAllowed,
     liveStreamability: !!status?.liveStreamability, live: live(data),
     postLiveDvr: !!video?.isPostLiveDvr,
-    ...advertising(data)
+    ...ads, separateAd, needsAdPlayer: ads.needsAdPlayer && !separateAd
   }
 }
 

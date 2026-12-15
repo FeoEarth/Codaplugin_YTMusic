@@ -7,11 +7,13 @@ import { spawnSync } from 'node:child_process'
 import { zipSync } from 'fflate'
 import { summarize, decode } from '../scripts/inspect-export.mjs'
 import { packageId } from '../scripts/package-id.mjs'
-import { bundle, host, manifest, reply } from './host.mjs'
+import { bundle, host, manifest, prefix, reply } from './host.mjs'
+import { skippableAds } from './ad-fixture.mjs'
+import { testEnvelope } from './envelope.mjs'
 import { fixture } from './mp4-fixture.mjs'
 
-const f = manifest.version.includes('-f.')
-const build = f ? 'F-' + manifest.version.split('.').at(-1) : 'local'
+const candidate = manifest.version.includes('-g.')
+const build = candidate ? 'G-' + manifest.version.split('.').at(-1) : 'local'
 const song = { id: 'abcdefghijk' }
 const allowed = { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: {
   audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
@@ -68,7 +70,7 @@ test('installed E digest identifies the exact old entry and its pre-CDN ad gate'
 test('entry build, ad decision, withheld signatures and branch code are consistent', async () => {
   const current = packageId(readFileSync(process.env.YTM_PACKAGE || 'dist/youtube-music.codaplugin'))
   assert.equal(current.version, manifest.version)
-  if (f) assert.ok(current.sourceCommit.startsWith(build.slice(2)) && manifest.name.endsWith(build))
+  if (candidate) assert.ok(current.sourceCommit.startsWith(build.slice(2)) && manifest.name.endsWith(build))
   assert.doesNotMatch(bundle().file(current.main), /ytopen|\.openExternal\(/)
   const data = response([wrap(opus), wrap(aac)], [wrap(mixed)], {
     adSlots: [{ adSlotRenderer: { fulfillmentContent: { fulfilledLayout: {
@@ -80,8 +82,8 @@ test('entry build, ad decision, withheld signatures and branch code are consiste
     const app = run(data, undefined, { platform })
     await assert.rejects(source(app), e => {
       assert.equal(e.details.issue, 923)
-      assert.equal(e.details.code, platform === 'android' && f ? -615 : 923)
-      if (f) {
+      assert.equal(e.details.code, platform === 'android' && candidate ? -615 : 923)
+      if (candidate) {
         assert.equal(e.details.build, build)
         assert.ok(e.message.includes(build + ' A1O1M0V1 G1/1'))
       }
@@ -95,6 +97,100 @@ test('entry build, ad decision, withheld signatures and branch code are consiste
     assert.equal(app.calls.length, 1)
     assert.deepEqual(paths(app).map(row => row[2]), ['source', 'selection', 'rejected'])
     assert.ok(paths(app).every(row => row[1] === build))
+  }
+})
+
+function wrappedTrack({ url, ...track }) {
+  const wire = testEnvelope(33, 32).wire
+  return { ...track, signatureCipher: 'url=' + encodeURIComponent(url.split('&sig=')[0]) +
+    '&sp=sig&s=' + encodeURIComponent(wire) }
+}
+
+test('same signed song with paired ad controls stops in F but selects only the original file in G', async () => {
+  const data = response([wrappedTrack(aac)], [wrappedTrack(mixed)], skippableAds())
+  const old = run(data, undefined, { variant: 'legacyF' })
+  await assert.rejects(source(old), e => e.details.code === -615 && e.details.structure.cipherHeld === 2)
+  assert.equal(old.calls.length, 1)
+  const expected = aac.url.split('&sig=')[0] + '&sig=' + encodeURIComponent(testEnvelope(33, 32).signature)
+  for (const platform of ['android', 'ios', 'macos']) {
+    const app = run(data, () => prefix(), { platform, openExternal: async () => assert.fail() })
+    const [option] = await tiers(app)
+    assert.equal(option.restriction, undefined)
+    assert.equal((await source(app)).url, expected)
+    assert.equal((await source(app)).url, expected)
+    assert.equal(app.calls[0].json.videoId, song.id)
+    assert.deepEqual(app.calls.slice(1).map(c => c.url), platform === 'android' ? [expected] : [])
+    const s = JSON.parse(paths(app).find(r => r[2] === 'selection')[6])
+    assert.equal(s.separateAd, true)
+    assert.equal(s.needsAdPlayer, false)
+    assert.equal(s.unpacked, 2)
+    clean(app.logs)
+  }
+})
+
+test('skip UI must be paired and unambiguous; no ad, lookup or media requests on incomplete evidence', async () => {
+  const make = () => response([wrappedTrack(aac)], [wrappedTrack(mixed)], skippableAds())
+  for (const invalid of [
+    d => d.adSlots.pop(), d => d.adSlots.push(d.adSlots[1]), d => d.adSlots.push({}),
+    d => { d.adSlots[0].adSlotRenderer.fulfilledLayout = {} },
+    d => { d.adBreaks = [{}] }, d => d.playerAds.push({ futureRenderer: {} }),
+    d => d.adPlacements.push({ adPlacementRenderer: { renderer: { instreamVideoAdRenderer: {} } } }),
+    d => { d.adPlacements[0].adPlacementRenderer.renderer.adBreakServiceRenderer.requiresPlayback = true },
+    d => { d.adSlots[1].adSlotRenderer.adSlotMetadata.triggeringSourceLayoutId = 'other' },
+    (_, clip) => { clip.externalVideoId = song.id }, (_, clip) => { clip.isSkippable = false },
+    (_, clip) => { delete clip.skipOffsetMilliseconds }, (_, clip) => { clip.skipOffsetMilliseconds++ },
+    (_, clip, ui) => { clip.skipOffsetMilliseconds = ui.skipAdRenderer.skipOffsetMilliseconds = -1 },
+    (_, clip, ui) => { delete ui.skipAdRenderer.skippableRenderer },
+    (_, clip, ui) => { ui.previewRenderer = {} }, (_, clip, ui) => { delete ui.skipAdRenderer },
+    d => { d.playabilityStatus = { status: 'OK' } }
+  ]) {
+    const data = make()
+    const [video, control] = data.adSlots.map(s => s.adSlotRenderer.fulfillmentContent.fulfilledLayout)
+    invalid(data, video.playerBytesAdLayoutRenderer.renderingContent.instreamVideoAdRenderer,
+      control.inPlayerAdLayoutRenderer.renderingContent.instreamAdPlayerOverlayRenderer.skipOrPreviewRenderer)
+    const app = run(data)
+    await assert.rejects(source(app), e => e.details.issue === 923 && e.details.structure.cipherHeld === 2)
+    assert.equal(app.calls.length, 1)
+    clean(app.logs)
+  }
+})
+
+test('separate ad route keeps grants, original file binding, DRM and CDN denials intact', async () => {
+  const ads = skippableAds()
+  ads.adSlots.reverse()
+  delete ads.adPlacements
+  const app = run(response([opus, aac], [mp4], ads), () => reply({}, 403))
+  await assert.rejects(source(app), e => {
+    assert.equal(e.details.issue, 937)
+    assert.equal(e.details.structure.separateAd, true)
+    if (candidate) {
+      assert.equal(e.details.code, -812)
+      assert.equal(decode(e.details.code).separateAd, true)
+      assert.match(e.message, / S T2R1/)
+    }
+    return true
+  })
+  assert.deepEqual(app.calls.slice(1).map(c => c.url), [opus.url])
+  clean(app.logs)
+  const unbound = { ...aac, url: aac.url.replace('sparams=id,expire,itag,mime', 'sparams=expire,itag,mime') }
+  for (const [file, extra, issue] of [
+    [aac, { videoDetails: { videoId: 'other012345' } }, 902],
+    [aac, { playabilityStatus: { status: 'OK', audioOnlyPlayability: {} } }, 917],
+    [aac, { playabilityStatus: { status: 'LOGIN_REQUIRED' } }, 910],
+    [{ ...aac, drmFamilies: ['protected'] }, {}, 921],
+    [unbound, {}, 934], [wrap(aac), {}, 922]
+  ]) {
+    const blocked = run(response([file], [], { ...ads, ...extra }))
+    await assert.rejects(source(blocked), e => {
+      assert.equal(e.details.issue, issue)
+      if (candidate && [922, 934].includes(issue)) {
+        const result = decode(e.details.code)
+        assert.equal(result.separateAd, true)
+        assert.equal(result.issue, issue)
+      }
+      return true
+    })
+    assert.equal(blocked.calls.length, 1)
   }
 })
 
@@ -125,7 +221,7 @@ test('a verified mixed MP4 never reaches a v1 host, even when the content type c
     const app = run(response([], [mixed]), call => part(bytes, call, 'audio/mp4'), { platform })
     await assert.rejects(source(app), e => {
       assert.equal(e.details.issue, 941)
-      assert.equal(e.details.code, f && platform === 'android' ? -753 : 941)
+      assert.equal(e.details.code, candidate && platform === 'android' ? -753 : 941)
       assert.equal(e.details.structure.videoTrack, true)
       clean([e.message, e.details])
       return true
@@ -189,6 +285,14 @@ test('Android export decoder keeps just the permitted delivery evidence', () => 
   assert.equal(decode(-737).issue, 939)
   assert.equal(decode(-999), undefined)
   clean(result)
+  const text = 'elapsedMs=31 trace=private youtube-music · 0 · playback.audio@1.getAudioSource · '
+  const actual = summarize(Buffer.from([text + '网络传输 · Done · 完成 · private.googlevideo.com · HTTP 403',
+    text + '能力调用 · Failed · HTTP 403 · no-stream · 业务码 -812',
+    text.replace('youtube-music', 'other') + '能力调用 · Failed · 业务码 -812'].join('\r\n')))
+  assert.equal(actual.length, 2)
+  assert.deepEqual(actual[0], { stage: 'Transfer', target: 'cdn', ms: 31, http: 403, result: undefined })
+  assert.deepEqual(actual[1].result, { issue: 937, phase: 'media', format: 'opus', fallback: false, separateAd: true })
+  clean(actual)
 })
 
 test('one distinct rendition of the same codec can recover a corrupt read, with no bitrate upgrade or retargeting', { skip }, async () => {

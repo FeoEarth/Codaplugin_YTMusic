@@ -17,7 +17,7 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
   const selection = stage === 'selection' || stage === 'options' || stage === 'rejected'
   const keys = selection
     ? ['matched', 'audioOnlyAllowed', 'authorized', 'audio', 'aac', 'opus', 'mp4', 'muxed', 'direct', 'adSlots',
-       'cipher', 'cipherHeld', 'cipherUnresolved', 'unpacked', 'drm', 'filled', 'instream', 'breaks', 'needsAdPlayer',
+       'cipher', 'cipherHeld', 'cipherUnresolved', 'unpacked', 'drm', 'filled', 'instream', 'breaks', 'skippable', 'separateAd', 'needsAdPlayer',
        'candidates', 'pendingMP4', 'signatureConfigured', 'tiers', 'playable', 'restricted', 'estimated']
     : ['tier', 'expanded']
   const fields: Shape = {}
@@ -37,7 +37,7 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
 
 // Android v1 discards script logs and retains just one signed three-digit
 // number per failure. Keep the original issue in the UI and JS details.
-// Candidate F alone uses these negative ranges. No synthetic bridge calls.
+// Marked candidates use the negative ranges. No synthetic bridge calls.
 export function exportedIssue(api: Client, issue: Issue, s: Shape) {
   if (!build || String(api.coda.device.platform) !== 'android') return issue
   if (issue === Issue.AdsAndCipher || issue === Issue.Ads) {
@@ -45,12 +45,14 @@ export function exportedIssue(api: Client, issue: Issue, s: Shape) {
       (s.instream ? 4 : 0) + (s.breaks ? 8 : 0)
     return -(issue === Issue.AdsAndCipher ? 600 : 616) - mask
   }
+  // Distinguish a downstream failure after taking the separate-content
+  // route from a failure on an ad-free response, even in a text export.
   if (issue === Issue.Cipher || issue === Issue.AudioUnconfirmed) {
     return -(issue === Issue.Cipher ? 632 : 640) - (s.mp4 || s.muxed ? 1 : 0) -
-      (s.audioOnlyAllowed ? 2 : 0) - (s.signatureConfigured ? 4 : 0)
+      (s.audioOnlyAllowed ? 2 : 0) - (s.signatureConfigured ? 4 : 0) - (s.separateAd ? 16 : 0)
   }
   if (issue >= Issue.MediaPermission && issue <= Issue.VideoTrack) {
-    return -700 - (issue - Issue.MediaPermission) * 10 - Number(s.selected || 0) - (s.fallback ? 4 : 0)
+    return (s.separateAd ? -800 : -700) - (issue - Issue.MediaPermission) * 10 - Number(s.selected || 0) - (s.fallback ? 4 : 0)
   }
   return issue
 }
@@ -61,5 +63,5 @@ export function labelPath(s: Shape) {
   const tracks = s.streamingData ? ' A' + n(s.aac) + 'O' + n(s.opus) + 'M' + n(s.mp4) + 'V' + n(s.muxed) : ''
   const outcome = s.needsAdPlayer ? ' G' + n(s.instream) + '/' + n(s.breaks) :
     s.selected ? ' T' + s.selected + 'R' + n(s.reads) + (s.fallback ? 'F' : '') : ''
-  return build + tracks + outcome + ' · '
+  return build + tracks + (s.separateAd ? ' S' : '') + outcome + ' · '
 }

@@ -12,28 +12,49 @@ export function decode(code) {
     return { issue: n < 616 ? 923 : 920, mp4Candidate: !!(mask & 1), audioAllowed: !!(mask & 2),
       instream: !!(mask & 4), breakService: !!(mask & 8), phase: 'ad-gate' }
   }
-  if (632 <= n && n < 648) {
+  if (632 <= n && n < 664) {
     const mask = (n - 632) % 8
-    return { issue: n < 640 ? 922 : 934, mp4Candidate: !!(mask & 1), audioAllowed: !!(mask & 2),
-      signatureConfigured: !!(mask & 4), phase: 'selection' }
+    return { issue: (n - 632) % 16 < 8 ? 922 : 934, ...(n >= 648 && { separateAd: true }),
+      mp4Candidate: !!(mask & 1), audioAllowed: !!(mask & 2), signatureConfigured: !!(mask & 4), phase: 'selection' }
   }
-  if (700 <= n && n < 760 && n % 10 < 8) {
-    return { issue: 936 + Math.floor((n - 700) / 10), format: ['unknown', 'aac', 'opus', 'mp4'][n % 10 % 4],
+  if (700 <= n && n < 860 && n % 100 < 60 && n % 10 < 8) {
+    return { issue: 936 + Math.floor(n % 100 / 10), ...(n >= 800 && { separateAd: true }),
+      format: ['unknown', 'aac', 'opus', 'mp4'][n % 10 % 4],
       fallback: n % 10 >= 4, phase: 'media' }
   }
   if (900 <= code && code <= 942) return { issue: code }
 }
 
+// The Android text export omits JSON fields. Accept only the known
+// simplified-Chinese stage names and extract the same minimal evidence.
+const stages = new Map([['能力调用', 'Call'], ['脚本执行与等待', 'QuickJS'], ['网络传输', 'Transfer']])
+function textRecord(line) {
+  const parts = line.split(' · ')
+  const stage = stages.get(parts[3])
+  if (!stage || parts[2] !== 'playback.audio@1.getAudioSource' || !/(?:^|\s)youtube-music$/.test(parts[0])) return {}
+  return { elapsedMs: Number(parts[0].match(/\belapsedMs=(\d+)\b/)?.[1]), plugin: {
+    id: 'youtube-music', member: parts[2], stage,
+    host: parts.find(x => /^(?:[\w-]+\.)+(?:com|net)$/i.test(x)),
+    http: Number(line.match(/ · HTTP (\d{3})(?: · |$)/)?.[1]),
+    businessCode: Number(line.match(/ · 业务码 (-?\d{1,3})(?: · |$)/)?.[1])
+  } }
+}
+
 export function summarize(zip) {
   const max = 16 * 1024 * 1024
-  let found = 0
-  const data = unzipSync(zip, { filter: f => f.name === 'coda.jsonl' && ++found === 1 && f.originalSize <= max })
-  const bytes = data['coda.jsonl']
-  if (found !== 1 || !bytes || bytes.length > max) throw Error()
+  const compressed = zip[0] === 80 && zip[1] === 75
+  let bytes = zip
+  if (compressed) {
+    let found = 0
+    const data = unzipSync(zip, { filter: f => f.name === 'coda.jsonl' && ++found === 1 && f.originalSize <= max })
+    bytes = data['coda.jsonl']
+    if (found !== 1) throw Error()
+  }
+  if (!bytes || bytes.length > max) throw Error()
   const calls = []
-  for (const line of Buffer.from(bytes).toString().split('\n')) {
+  for (const line of Buffer.from(bytes).toString().split(/\r?\n/)) {
     if (!line.trim()) continue
-    const { plugin: p, elapsedMs } = JSON.parse(line)
+    const { plugin: p, elapsedMs } = compressed ? JSON.parse(line) : textRecord(line)
     if (p?.id !== 'youtube-music' || p.member !== 'playback.audio@1.getAudioSource' ||
         !['Transfer', 'QuickJS', 'Call'].includes(p.stage)) continue
     const host = p.stage === 'Transfer' && typeof p.host === 'string' ? p.host : ''
@@ -42,6 +63,7 @@ export function summarize(zip) {
     calls.push({ stage: p.stage, target, ms: Number.isInteger(elapsedMs) && elapsedMs >= 0 && elapsedMs <= 300000 ? elapsedMs : undefined,
       http: Number.isInteger(p.http) && p.http >= 100 && p.http < 600 ? p.http : undefined, result: decode(p.businessCode) })
   }
+  if (!compressed && !calls.length) throw Error()
   return calls
 }
 
@@ -51,7 +73,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (!statSync(path).isFile() || statSync(path).size > 16 * 1024 * 1024) throw Error()
     console.log(JSON.stringify(summarize(readFileSync(path)), null, 2))
   } catch {
-    console.error('Expected a Coda export ZIP with one coda.jsonl up to 16 MiB.')
+    console.error('Expected a Coda export ZIP with coda.jsonl or a zh-Hans playback TXT, up to 16 MiB.')
     process.exitCode = 1
   }
 }

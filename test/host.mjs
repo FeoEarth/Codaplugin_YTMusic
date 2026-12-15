@@ -9,6 +9,7 @@ export function bundle(variant = 'web') {
     const filename = { web: 'youtube-music.codaplugin', import: 'advanced/youtube-music-import.codaplugin',
       experiment: 'experiments/oauth.codaplugin' }[variant]
     const path = variant === 'legacyE' ? 'candidates/1.2.7-E/youtube-music.codaplugin'
+      : variant === 'legacyF' ? 'candidates/1.2.7-F-c00d5be7fb1d/youtube-music-1.2.7-F-c00d5be7fb1d.codaplugin'
       : variant === 'web' && process.env.YTM_PACKAGE || 'dist/' + filename
     const archive = unzipSync(readFileSync(path))
     const file = path => Buffer.from(archive[path]).toString()

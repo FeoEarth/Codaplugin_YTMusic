@@ -20,7 +20,8 @@ function revision() {
   return head
 }
 const commit = candidate ? revision() : undefined
-const buildId = commit ? 'F-' + commit.slice(0, 12) : ''
+const series = 'G'
+const buildId = commit ? series + '-' + commit.slice(0, 12) : ''
 async function bundle(entry, path, variant) {
   const output = await build({
     entryPoints: [entry], bundle: true, platform: 'neutral', target: ['es2020', 'safari16'],
@@ -34,7 +35,7 @@ async function bundle(entry, path, variant) {
   }
   if (commit) {
     const marked = read('plugin.json')
-    marked.version = version + '-f.' + commit.slice(0, 12)
+    marked.version = version + '-' + series.toLowerCase() + '.' + commit.slice(0, 12)
     marked.name += ' ' + buildId
     files['plugin.json'] = Buffer.from(format(marked))
   } else if (variant) {

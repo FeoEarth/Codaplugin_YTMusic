@@ -26,9 +26,10 @@ function analyze(f: Format, delivery: ReturnType<typeof address>, android: boole
   if (blocked) return { ...track, blocked }
   if (typeof delivery === 'number') return { ...track, blocked: delivery }
   if (codec === 'Opus' && !android) return { ...track, blocked: Issue.Codec }
-  // An ambiguous MP4 needs an explicit grant and a signed identity. Only an
+  // MP4 inspection and separate ads require an explicit grant plus a
+  // signed identity from the original streamingData. Only an
   // independent, signed audio track can stand in for a missing renderer.
-  const confirmed = inspect
+  const confirmed = inspect || context.separateAd
     ? context.audioOnlyAllowed && context.matched && delivery.signedFile && delivery.boundMedia
     : context.audioOnlyAllowed || context.matched && delivery.signedAudio
   if (!confirmed) return { ...track, blocked: Issue.AudioUnconfirmed }

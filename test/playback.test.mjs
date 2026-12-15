@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { host, prefix, reply } from './host.mjs'
+import { skippableAds } from './ad-fixture.mjs'
 import { testEnvelope } from './envelope.mjs'
 
 const song = { id: 'abcdefghijk' }
@@ -204,6 +205,8 @@ test('guest, free, Premium and unknown plans use one Music request and the same 
     const responseContext = { mainAppWebResponseContext: { loggedOut: !account, isPremium: premium } }
     for (const [tracks, extra, code] of [
       [[signed], { adSlots: [{}, {}], playerAds: [{}] }, 923],
+      [[aac({ itag: 140, url: privateUrl + '&itag=140&id=file&expire=4102444800&mime=audio%2Fmp4&sparams=id,itag,expire,mime&sig=private' })],
+        skippableAds(), 0],
       [[aac()], { adPlacements: [{}] }, 920],
       [[signed], {}, 922],
       [[aac()], {}, 0]
@@ -226,7 +229,10 @@ test('guest, free, Premium and unknown plans use one Music request and the same 
         for (let i = 0; i < 3; i++) await denied(app, code)
       } else {
         assert.equal(tiers[0].restriction, undefined)
-        assert.equal((await source(app)).url, privateUrl)
+        assert.equal((await source(app)).url, tracks[0].url)
+        const read = app.calls.at(-1)
+        assert.equal(read.cookies, false)
+        assert.deepEqual(Object.keys(read.headers), ['Range'])
       }
       assert.equal(app.calls.length, (account ? 2 : 1) + Number(!code))
       const call = app.calls.find(c => c.path === 'player')
