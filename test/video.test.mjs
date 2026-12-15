@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { host, reply } from './host.mjs'
+import { host, androidIssue, reply } from './host.mjs'
 
 const id = 'abcdefghijk'
 const video = videoId => ({ playlistPanelVideoRenderer: { videoId, title: 'Track', longBylineText: { simpleText: 'Artist' }, lengthSeconds: '222' } })
@@ -85,7 +85,7 @@ test('restricted sources never launch a player or inject commands into search', 
     assert.match(tier.restriction, /^\[922\] /)
     assert.ok(tier.restriction.length <= 120)
     assert.doesNotMatch(tier.restriction, /ytopen|private|abcdefghijk|https:/i)
-    await assert.rejects(audio.getAudioSource({ id }, 'higher'), e => e.details.code === 922)
+    await assert.rejects(audio.getAudioSource({ id }, 'higher'), e => androidIssue(e, 922))
     await app.caps['reports@1'].reportPlayback({ type: 'start', song: { id } })
     assert.equal(app.calls.length, 1)
     assert.equal((await search.suggestions('ytopen', 2))[0], 'suggestion')

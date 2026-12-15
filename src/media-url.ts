@@ -46,6 +46,12 @@ function signedIdentity(url: string) {
   return f
 }
 
+// A different playback nonce, visitor or redirect does not renew a grant.
+export function fileSignature(url: string) {
+  const fields = signedIdentity(url)
+  return fields?.get('sig') ?? fields?.get('signature')
+}
+
 // Routing and edge signatures may change. Compare both signed file
 // identities to the first player URL, never just the previous hop.
 export function redirectTarget(original: string, current: string, location: string | null) {

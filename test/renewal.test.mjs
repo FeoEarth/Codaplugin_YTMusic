@@ -1,13 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { host, manifest, prefix, reply } from './host.mjs'
-import { decode } from '../scripts/inspect-export.mjs'
-
-function confirmedIssue(e, issue) {
-  const code = e.details.code
-  const packed = manifest.version.includes('-rc.') && [934, 940].includes(issue)
-  return e.details.issue === issue && (packed ? code < 0 && decode(code)?.issue === issue : code === issue)
-}
+import { host, androidIssue, prefix, reply } from './host.mjs'
 
 const song = { id: 'abcdefghijk' }
 const source = app => app.caps['playback.audio@1'].getAudioSource(song, 'higher')
@@ -86,7 +79,7 @@ test('a refreshed response cannot switch media, account, language, duration or t
       return d
     } })
     await app.caps['auth@1'].restoreSession(auth)
-    await assert.rejects(source(app), e => confirmedIssue(e, code) && !/private|googlevideo|https?:/i.test(JSON.stringify(e)))
+    await assert.rejects(source(app), e => androidIssue(e, code) && !/private|googlevideo|https?:/i.test(JSON.stringify(e)))
     await app.caps['reports@1'].reportPlayback({ type: 'start', song })
     assert.equal(app.calls.length, 3)
     assert.doesNotMatch(JSON.stringify(app.logs), /private|https?:|abcdefghijk/)
@@ -145,7 +138,7 @@ test('select the complete same-language file instead of a higher-rate preview an
     const bad = fixture({ media: () => ({ ...prefix(), headers: {
       get: name => headers[name] ?? prefix().headers.get(name)
     } }) })
-    await assert.rejects(source(bad), e => confirmedIssue(e, 940))
+    await assert.rejects(source(bad), e => androidIssue(e, 940))
   }
 })
 

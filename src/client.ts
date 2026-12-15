@@ -135,9 +135,11 @@ export class Client {
         entry.data = data
         entry.completed = receivedAt
         const ttl = player ? playerTTL(data) : directory ? 300_000 : home ? 120_000 : 45_000
-        // If Android asks again after its 15s descriptor cache expires,
-        // do not hand back the same old player response for another cycle.
-        entry.until = entry.completed + (player && String(this.coda.device.platform) === 'android' ? Math.min(ttl, 10_000) : ttl)
+        // The iOS player cannot notify a plugin when its URL fails to open.
+        // On Android keep this shorter than the host's 15s answer cache.
+        const platform = String(this.coda.device.platform)
+        const reuse = platform === 'ios' ? 8000 : platform === 'android' ? 10_000 : Infinity
+        entry.until = entry.completed + (player ? Math.min(ttl, reuse) : ttl)
         if (!options.timed && !web) this.updateVisitor(data)
         if (!options.timed && (path === 'search' || path === 'music/get_queue' || path === 'next' || path === 'browse')) {
           this.hints.remember(data)
@@ -176,12 +178,15 @@ export class Client {
   }
 
   // Only the already selected, validated media address is accepted here.
-  // Match the Android host's media transport. Never use account headers.
+  // Use the host's ordinary media headers. Never forward account headers.
   async mediaRange(url: string, deadline: number, start: number, length: number) {
     if (!mediaURL(url)) this.fail('invalid-response')
     const android = String(this.coda.device.platform) === 'android'
+    const ios = this.coda.device.platform === 'ios'
+    const headers: Record<string, string> = { Range: 'bytes=' + start + '-' + (start + length - 1) }
+    if (ios) Object.assign(headers, { Accept: '*/*', 'Accept-Encoding': 'identity', 'Icy-MetaData': '1' })
     return this.request(url, { method: 'GET', redirect: 'manual', ...(android && { userAgent: androidAgent }),
-      headers: { Range: 'bytes=' + start + '-' + (start + length - 1) } }, false, Math.min(deadline, Date.now() + 3500))
+      headers }, false, Math.min(deadline, Date.now() + (ios ? 2000 : 3500)))
   }
 
   browse(browseId: string, params?: string, fresh = false) {

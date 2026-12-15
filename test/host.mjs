@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { unzipSync } from 'fflate'
+import { decode } from '../scripts/inspect-export.mjs'
 
 const bundles = new Map()
 export function bundle(variant = 'web') {
@@ -21,17 +22,24 @@ export function bundle(variant = 'web') {
   return bundles.get(variant)
 }
 export const { archive, file, manifest } = bundle()
+// Candidate Android exports pack the media route into a negative code. Check both fields.
+export function androidIssue(e, issue) {
+  const code = e.details.code
+  const packed = manifest.version.includes('-rc.') && (issue === 922 || issue === 934 || issue >= 936 && issue <= 941)
+  return e.details.issue === issue && (packed ? code < 0 && decode(code)?.issue === issue : code === issue)
+}
+
 export const reply = (body, status = 200, headers = {}) => ({
   bytes: async () => new Uint8Array(body), json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body), status, ok: status >= 200 && status < 300,
   headers: { get(name) { return headers[name] ?? null } }
 })
 
 // Synthetic bytes for offline bridge tests only. Live checks supply the actual CDN response.
-export function prefix(format = 'm4a') {
+export function prefix(format = 'm4a', range = 'bytes=0-4095', total = 50000) {
   const bytes = format === 'm4a' ? [0,0,0,24,102,116,121,112,105,115,111,109] : [26,69,223,163,159,66,134,129,1,66,247,129]
   const block = new Uint8Array(4096)
-  block.set(bytes)
-  return reply(block, 206, { 'Content-Range': 'bytes 0-4095/50000' })
+  if (range.startsWith('bytes=0-')) block.set(bytes)
+  return reply(block, 206, { 'Content-Range': range.replace('=', ' ') + '/' + total })
 }
 
 export function host(handler, { lang = 'en', platform = 'ios', openWebSession, openExternal,

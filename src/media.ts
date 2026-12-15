@@ -20,9 +20,11 @@ function prepare(choice: Choice, nonce: string, version: string): Ready {
   return mediaURL(url) ? { source: { ...source, url }, cpn } : { source }
 }
 
-// For indexed AAC, check a disjoint seek range. Leave byte zero to the
-// Android reader. All other probes need the actual container header.
-async function checkRange(response: CodaResponse, source: AudioSource, start: number, limit: number, android: boolean) {
+function seekOffset(size: number) {
+  return Math.min(262144, Math.floor(size / 8192) * 4096)
+}
+
+async function checkRange(response: CodaResponse, source: AudioSource, start: number, limit: number, requireTotal: boolean) {
   if (![200, 206].includes(response.status)) return
   const encoding = response.headers.get('Content-Encoding')
   const mime = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
@@ -36,7 +38,7 @@ async function checkRange(response: CodaResponse, source: AudioSource, start: nu
   if (response.status === 206) {
     const range = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(response.headers.get('Content-Range') || '')
     if (!range || Number(range[1]) !== start || Number(range[2]) + 1 !== start + bytes.length) return
-    if (android && range[3] === '*') return
+    if (requireTotal && range[3] === '*') return
     if (range[3] !== '*') {
       const total = Number(range[3])
       if (!Number.isSafeInteger(total) || total < start + bytes.length || size && total !== size) return
@@ -63,11 +65,12 @@ async function checkRange(response: CodaResponse, source: AudioSource, start: nu
 
 async function probe(api: Client, item: Ready, deadline: number, path: Shape, media: Raw): Promise<Result> {
   const android = String(api.coda.device.platform) === 'android'
+  const ios = api.coda.device.platform === 'ios'
   let source = item.source
   const visited = new Set([source.url])
-  let start = path.native && source.size ? Math.min(262144, Math.floor(source.size / 8192) * 4096) : 0
-  path.seekRange = start > 0
-  const read = async (expanded: boolean) => {
+  let etag: string | undefined
+  const read = async (start: number, expanded = false) => {
+    if (start) path.seekRange = true
     const length = expanded ? 131072 : 4096
     if (expanded) path.expanded = true
     for (;;) {
@@ -79,7 +82,16 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
       path.mediaHttp = statusCode(response.status) || 0
       const rejected = { issue: Issue.MediaRedirect, http: response.status }
       if (response.redirected) return rejected
-      if (!redirectCodes.includes(response.status)) return checkRange(response, source, start, length, android)
+      if (!redirectCodes.includes(response.status)) {
+        if (ios) {
+          const tag = response.headers.get('ETag')
+          if (response.status !== 206 || etag && tag !== etag) return
+          if (tag?.startsWith('"')) etag = tag
+        }
+        return checkRange(response, source, start, length, android || ios)
+      }
+      // A seek must work on the very address whose header we inspected.
+      if (ios && start) return rejected
       // No automatic following, account headers, or re-signing. A fresh
       // bridge request checks host grants again. Share the hop budget
       // across both reads, alternate formats and same-track renewal.
@@ -94,21 +106,32 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
     }
   }
   try {
-    let first = await read(false)
+    // Only Android can reuse its own initial range in the player.
+    const start = path.native && source.size ? seekOffset(source.size) : 0
+    let first = await read(start)
     api.check()
     const invalid = (): Result => ({ issue: Issue.MediaBytes, http: Number(path.mediaHttp) })
     if (!first) return invalid()
     if ('issue' in first) return first
-    if (!first.inspect) return { ...item, source: { ...source, size: first.size } }
+    const finish = async (size?: number, inspected = false): Promise<Result> => {
+      const offset = ios && size ? seekOffset(size) : 0
+      if (offset) {
+        const seek = await read(offset)
+        api.check()
+        if (seek && 'issue' in seek) return seek
+        if (!seek || seek.size !== size || seek.inspect && !inspected) return invalid()
+      }
+      return { ...item, source: { ...source, size, format: inspected ? 'm4a' : source.format } }
+    }
+    if (!first.inspect) return await finish(first.size)
     // An MP4 outside the independent audio set is never passed through.
     // Prove one AAC track and no video, including when HTTP contradicted
     // an audio MIME. One larger read may complete a split initialization.
     if (start) {
       // The CDN reports a generic container despite the audio declaration.
       // Read its real initialization table before handing it to the host.
-      start = 0
       path.native = false
-      const header = await read(false)
+      const header = await read(0)
       api.check()
       if (header && 'issue' in header) return header
       if (!header || header.size !== first.size) return invalid()
@@ -116,7 +139,7 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
     }
     let layout = inspectMP4(first.bytes)
     if (layout === 'more' && first.size && first.size > first.bytes.length && deadline - Date.now() > 350) {
-      const next = await read(true)
+      const next = await read(0, true)
       api.check()
       if (next && 'issue' in next) return next
       if (!next || next.size !== first.size || !first.bytes.every((v, i) => v === next.bytes[i])) return invalid()
@@ -127,7 +150,7 @@ async function probe(api: Client, item: Ready, deadline: number, path: Shape, me
       return { issue: Issue.VideoTrack, http: Number(path.mediaHttp) }
     }
     if (layout !== 'audio' || !first.size) return invalid()
-    return { ...item, source: { ...source, size: first.size, format: 'm4a' } }
+    return await finish(first.size, true)
   } catch (e) {
     api.check()
     const kind = errorCode(e)
@@ -156,7 +179,12 @@ const stale = { issue: Issue.Expiry, http: 0 } as const
 // The bridge may cancel a network operation without ever settling its JS
 // promise. Share completed values only. A follower has its own bounded wait.
 export function mediaDelivery(api: Client) {
+  const ios = api.coda.device.platform === 'ios'
   const recent = new WeakMap<Resource, Checks>()
+  function copyDenial(from: Resource, to: Resource) {
+    const denial = recent.get(from)?.denial
+    if (denial) recent.set(to, { items: new Map(), denial })
+  }
   function previous(resource: Resource, choice: Choice) {
     const checks = recent.get(resource)
     if (checks?.denial && checks.denial.until > Date.now()) return checks.denial.result
@@ -191,7 +219,9 @@ export function mediaDelivery(api: Client) {
     const nonce = api.playbackNonce()
     const version = api.playerConfig(data).clientVersion
     const current = resource.web ? { source: choice.source } : prepare(choice, nonce, version)
-    if (!choice.inspect && String(api.coda.device.platform) !== 'android') return current
+    // Apple's net bridge buffers the reply. Avoid speculative range reads
+    // on unbounded streams. Generic MP4s always need track inspection.
+    if (!choice.inspect && String(api.coda.device.platform) !== 'android' && !(ios && choice.source.size)) return current
     const entry: Entry = { until: Date.now() + 400 }
     checks.items.set(choice, entry)
     try {
@@ -209,7 +239,7 @@ export function mediaDelivery(api: Client) {
       }
       if (!('issue' in result) || canFallback(result)) {
         const transient = 'issue' in result && (result.issue === Issue.MediaTransport || result.http >= 500 || result.http === 408)
-        entry.until = Math.min(Date.now() + (transient ? 1500 : 10_000), expiresAt(resource, choice) - 60_000)
+        entry.until = Math.min(Date.now() + (transient ? 1500 : ios ? 5000 : 10_000), expiresAt(resource, choice) - 60_000)
         entry.result = result
         entry.path = proof
       }
@@ -218,5 +248,5 @@ export function mediaDelivery(api: Client) {
       if (!entry.result && checks.items.get(choice) === entry) checks.items.delete(choice)
     }
   }
-  return { previous, select }
+  return { previous, select, copyDenial }
 }

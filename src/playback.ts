@@ -2,6 +2,7 @@ import type { Capabilities, QualityOption } from '../sdk/coda'
 import { tiers } from './audio'
 import { durationMatches } from './indexed-audio'
 import { canFallback, mediaDelivery } from './media'
+import { fileSignature } from './media-url'
 import { candidates, conflict, needsVideoFile, replacement, resources, type Resource } from './resource'
 import { Issue } from './delivery'
 import type { Client } from './client'
@@ -127,6 +128,7 @@ export function playback(api: Client, verify?: Verification): Capabilities {
   let noticeAfter = 0, promptAfter = 0
   const describe = resources(api)
   const android = String(api.coda.device.platform) === 'android'
+  const ios = api.coda.device.platform === 'ios'
   // Expected duration comes from the caller, not the cached player. A
   // mismatched catalog record must not poison another request for this ID.
   const mismatch = (expected?: number, actual?: number) =>
@@ -186,6 +188,31 @@ export function playback(api: Client, verify?: Verification): Capabilities {
     }
   }
   const reports = new Map<string, { url: string, until: number, cpn?: string, web: boolean }>()
+  async function renew(resource: Resource, deadline: number, path: Shape, issue: Issue, format?: string) {
+    path.renewed = true
+    route(api, 'renew', path, formatOf(format), issue)
+    api.retirePlayer(resource.data)
+    const fresh = await load(resource.id, undefined, deadline, resource.web)
+    Object.assign(path, fresh.shape)
+    return fresh
+  }
+  // A host may discard a recording based on qualityOptions alone. Renew a
+  // wholly stale iOS response before either entry point chooses a tier.
+  async function prepare(resource: Resource, budget = 4500) {
+    const deadline = Date.now() + budget
+    const path: Shape = { ...resource.shape }
+    if (ios && !resource.playable.length && resource.reason === Issue.Expiry && resource.shape.matched &&
+        resource.shape.aac && resource.primary && resource.best.some(t => t.itag && t.blocked === Issue.Expiry)) {
+      const fresh = await renew(resource, deadline, path, Issue.Expiry)
+      const changed = conflict(resource, fresh)
+      if (changed) {
+        api.retirePlayer(fresh.data)
+        return unavailable(changed, path)
+      }
+      resource = fresh
+    }
+    return { resource, path, deadline }
+  }
   function unavailable(code: Issue, shape: Shape): never {
     if (String(api.coda.device.platform) === 'android' && Date.now() >= noticeAfter) {
       noticeAfter = Date.now() + 30_000
@@ -199,8 +226,8 @@ export function playback(api: Client, verify?: Verification): Capabilities {
       ...(verify && { timeoutMs: 60_000 }),
       async qualityOptions(song): Promise<QualityOption[]> {
         const id = song.id || ''
-        const resource = await available(id)
-        const { best, playable, reason, shape } = resource
+        const { resource, path: shape, deadline } = await prepare(await available(id))
+        const { best, playable, reason } = resource
         api.check()
         route(api, 'options', shape)
         if (!best.length) return reject(api, reason, shape)
@@ -210,7 +237,7 @@ export function playback(api: Client, verify?: Verification): Capabilities {
         let probeIssue: Issue | undefined
         if (pending?.inspect && !mismatch(song.durationMs, pending.source.durationMs) && !media.previous(resource, pending)) {
           const path = { ...shape }
-          const result = await media.select(resource, pending, Date.now() + 4500, path)
+          const result = await media.select(resource, pending, deadline, path)
           api.check()
           if ('issue' in result) {
             probeIssue = result.issue
@@ -247,9 +274,10 @@ export function playback(api: Client, verify?: Verification): Capabilities {
         const prior = hostRefresh && id ? api.retirePlayer(id) : undefined
         route(api, 'source', { hostRefresh })
         reports.delete(id)
-        let resource = await resolve(id)
+        let { resource, path, deadline } = await prepare(await resolve(id), ios ? 4500 : 6500)
         api.check()
-        const path: Shape = { ...resource.shape, hostRefresh, requested: tiers.indexOf(requested) + 1 }
+        path.hostRefresh = hostRefresh
+        path.requested = tiers.indexOf(requested) + 1
         if (prior && resource.playable.length) {
           const issue = conflict(describe(id, prior), resource)
           if (issue) return unavailable(issue, path)
@@ -263,7 +291,6 @@ export function playback(api: Client, verify?: Verification): Capabilities {
         if (!pool.length) return unavailable(Issue.Video, path)
         path.eligible = pool.length
         route(api, 'selection', path, formatOf(pool[0].source.format))
-        const deadline = Date.now() + 6500
         let choice = pool.shift()!
         const initial = choice.quality
         const attempted = new Set([choice.source.url])
@@ -276,23 +303,35 @@ export function playback(api: Client, verify?: Verification): Capabilities {
         api.check()
         // A new player response supersedes the old pool. Revalidate the
         // session and exact rendition before using any of its other files.
-        for (let n = 1; 'issue' in result && n < 3 && canFallback(result) && deadline - Date.now() > 350; n++) {
+        for (let n = 1; 'issue' in result && n < 3 && deadline - Date.now() > 350; n++) {
           const { issue, http } = result
+          // A signed iOS file may have expired early. Ask the same player
+          // once. A denial never switches tiers, accounts or player clients.
+          const refused = ios && !path.renewed && !path.cache && issue === Issue.MediaDenied && http === 403
+            ? fileSignature(choice.source.url) : undefined
+          if (!refused && !canFallback(result)) break
           path.lastIssue = issue
           path.lastHttp = http
-          if (!path.renewed && (http === 410 || issue === Issue.Expiry) && choice.itag && deadline - Date.now() > 750) {
-            path.renewed = true
-            route(api, 'renew', path, formatOf(choice.source.format), issue)
-            api.retirePlayer(resource.data)
-            const fresh = await load(id, undefined, deadline, resource.web)
+          if (!path.renewed && (refused || http === 410 || issue === Issue.Expiry) && choice.itag && deadline - Date.now() > 750) {
+            const fresh = await renew(resource, deadline, path, issue, choice.source.format)
             const same = replacement(resource, choice, fresh)
-            Object.assign(path, fresh.shape)
-            if (typeof same === 'number') return unavailable(same, path)
+            if (refused && fresh.playable.length) {
+              const signature = typeof same === 'number' ? undefined : fileSignature(same.source.url)
+              if (same === Issue.Expiry || typeof same !== 'number' && (!signature || signature === refused)) {
+                media.copyDenial(resource, fresh)
+                break
+              }
+            }
+            if (typeof same === 'number') {
+              if (fresh.playable.length) api.retirePlayer(fresh.data)
+              return unavailable(same, path)
+            }
             resource = fresh
             choice = same
             attempted.add(choice.source.url)
-            pool = alternatives()
+            pool = refused ? [] : alternatives()
           } else {
+            if (refused) break
             if (!pool.length && !path.renewed && api.canUseWeb && needsVideoFile(resource, result) && deadline - Date.now() > 750) {
               resource = await videoFiles(resource, issue, deadline)
               Object.assign(path, resource.shape)

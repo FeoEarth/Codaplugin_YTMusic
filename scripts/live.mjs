@@ -34,7 +34,9 @@ async function network(call) {
 }
 
 const restricted = new Set(), players = new Map()
-const app = host(network, { lang: process.env.YTM_LANG || 'en' })
+// This API-only transport cannot fetch media. Use the descriptor path here
+// and exercise both mobile CDN transports in playback-live.mjs.
+const app = host(network, { lang: process.env.YTM_LANG || 'en', platform: 'macos' })
 const p = app.caps
 let failures = 0
 async function check(name, run, restricted = []) {

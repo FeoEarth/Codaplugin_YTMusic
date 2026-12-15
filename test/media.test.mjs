@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { host, prefix, reply } from './host.mjs'
+import { host, androidIssue, prefix, reply } from './host.mjs'
 
 const song = { id: 'abcdefghijk' }
 const session = { userid: '@private', api: 'private-api', sid: 'private-sid', authUser: '2' }
@@ -73,9 +73,13 @@ test('existing, signed, foreign or ambiguous delivery parameters cannot be overw
     await assert.rejects(source(app), e => e.details.code === 928)
     assert.equal(app.calls.length, 1)
   }
-  const apple = appFor(() => { throw Error() }, [aac], { platform: 'ios' })
-  assert.ok((await source(apple)).url.startsWith(aac.url + '&cver='))
-  assert.equal(apple.calls.length, 1)
+  const apple = appFor(c => prefix('m4a', c.headers.Range), [aac], { platform: 'ios' })
+  const selected = await source(apple)
+  assert.ok(selected.url.startsWith(aac.url + '&cver='))
+  assert.deepEqual(apple.calls.slice(1).map(c => c.url), [selected.url, selected.url])
+  const mac = appFor(() => assert.fail(), [aac], { platform: 'macos' })
+  assert.ok((await source(mac)).url.startsWith(aac.url + '&cver='))
+  assert.equal(mac.calls.length, 1)
 })
 
 test('permission denial is not a CDN response and can be resolved without a new login', async () => {
@@ -88,7 +92,7 @@ test('permission denial is not a CDN response and can be resolved without a new 
     await app.caps['auth@1'].restoreSession(session)
     await assert.rejects(source(app), e => {
       assert.equal(e.code, 'permission-denied')
-      assert.equal(e.details.code, 936)
+      assert.ok(androidIssue(e, 936))
       assert.equal(e.details.structure.mediaHttp, 0)
       assert.match(e.message, /\*\.googlevideo\.com/)
       safe(app, [e.message, e.details])
@@ -108,7 +112,7 @@ test('CDN refusals stop delivery across formats, suppress reports and never laun
     const app = appFor(() => reply('private-details', status), [aac, opus], { openExternal: async url => opened.push(url) })
     await app.caps['auth@1'].restoreSession(session)
     for (let n = 0; n < 2; n++) await assert.rejects(source(app), e => {
-      assert.equal(e.details.code, 937)
+      assert.ok(androidIssue(e, 937))
       assert.equal(e.details.structure.mediaHttp, status)
       safe(app, [e.details, e.message])
       return true
@@ -135,7 +139,7 @@ test('transport errors, invalid ranges and wrong containers cannot count as medi
       () => ({ ...prefix(), headers: { get: key => key === 'Content-Range' ? range : null } }), 940, 206])
   ]) {
     const app = appFor(check)
-    await assert.rejects(source(app), e => e.details.code === issue && e.details.structure.mediaHttp === http)
+    await assert.rejects(source(app), e => androidIssue(e, issue) && e.details.structure.mediaHttp === http)
     assert.equal(app.calls.length, 2)
     safe(app)
   }
@@ -186,7 +190,7 @@ test('a validated Content-Range supplies missing file size without mistaking chu
   await assert.rejects(source(unknown), e => e.details.issue === 940)
   for (const total of ['11', '0', '9007199254740992']) {
     const invalid = appFor(() => ({ ...prefix(), headers: { get: key => key === 'Content-Range' ? 'bytes 0-4095/' + total : null } }), [track])
-    await assert.rejects(source(invalid), e => e.details.code === 940)
+    await assert.rejects(source(invalid), e => androidIssue(e, 940))
   }
 })
 
@@ -199,7 +203,7 @@ test('a faster track cannot silently change the default language on selection or
   assert.ok(!chosen.trackId && !chosen.defaultTrack)
   assert.match((await tiers(app))[0].title, /^AAC/)
   const wrong = appFor(() => prefix('opus'), [primary, alternate])
-  await assert.rejects(source(wrong), e => e.details.code === 940)
+  await assert.rejects(source(wrong), e => androidIssue(e, 940))
   assert.equal(wrong.calls.length, 2)
   safe(wrong)
   const same = appFor(() => prefix('opus'), [primary, { ...opus, audioTrack: { id: 'private-original' } }])

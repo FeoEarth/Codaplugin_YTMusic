@@ -42,10 +42,10 @@ const paths = app => app.logs.filter(r => r[0] === 'YTM route')
 const clean = x => assert.doesNotMatch(JSON.stringify(x), /private|ytopen|https?:|googlevideo|abcdefghijk|SAPISID|Cookie|Bearer|@/i)
 const skip = !spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout?.includes(' aac ') &&
   'FFmpeg encoder unavailable'
-function part(bytes, request, type = 'application/mp4') {
+function part(bytes, request, type = 'application/mp4', ios = false) {
   assert.equal(request.cookies, false)
   assert.equal(request.redirect, 'manual')
-  assert.deepEqual(Object.keys(request.headers), ['Range'])
+  assert.deepEqual(Object.keys(request.headers), ios ? ['Range', 'Accept', 'Accept-Encoding', 'Icy-MetaData'] : ['Range'])
   const end = Math.min(request.headers.Range === 'bytes=0-4095' ? 4095 : 131071, bytes.length - 1)
   return reply(bytes.subarray(0, end + 1), 206, {
     'Content-Range': 'bytes 0-' + end + '/' + bytes.length, 'Content-Type': type
@@ -358,7 +358,7 @@ test('AAC or Opus precedes MP4, bounded retries inspect a single AAC track and c
 test('a verified mixed MP4 never reaches a v1 host, even when the content type claims audio', { skip }, async () => {
   const bytes = fixture('video', 'audio')
   for (const platform of ['ios', 'android', 'macos']) {
-    const app = run(response([], [mixed]), call => part(bytes, call, 'audio/mp4'), { platform })
+    const app = run(response([], [mixed]), call => part(bytes, call, 'audio/mp4', platform === 'ios'), { platform })
     await assert.rejects(source(app), e => {
       assert.equal(e.details.issue, 941)
       assert.equal(e.details.code, candidate && platform === 'android' ? -753 : 941)

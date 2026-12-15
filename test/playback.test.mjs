@@ -15,7 +15,8 @@ const ok = { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer:
 const player = (tracks, extra = {}) => ({
   playabilityStatus: ok, videoDetails: { videoId: song.id }, streamingData: { adaptiveFormats: tracks }, ...extra
 })
-const appFor = (data, platform = 'ios', status = 200) => host(c => c.path === '/videoplayback' ? prefix() : reply(data, status), { platform })
+const appFor = (data, platform = 'ios', status = 200) => host(c => c.path === '/videoplayback'
+  ? prefix('m4a', c.headers.Range, data.streamingData.adaptiveFormats[0].contentLength) : reply(data, status), { platform })
 const source = (app, tier = 'higher') => app.caps['playback.audio@1'].getAudioSource(song, tier)
 const options = app => app.caps['playback.audio@1'].qualityOptions(song)
 function safe(app, ...details) {
@@ -180,7 +181,7 @@ test('only usable per-format metadata can estimate a missing rate, without chang
   assert.equal(result.durationMs, 200000)
   assert.equal(result.quality, 'higher')
   assert.equal(result.url, privateUrl)
-  assert.equal(app.calls.length, 1)
+  assert.deepEqual(app.calls.slice(1).map(c => c.headers.Range), ['bytes=0-4095', 'bytes=262144-266239'])
   const normal = await source(appFor(player([{ ...sized, bitrate: 99000, averageBitrate: '96000' }])))
   assert.equal(normal.title, 'AAC 96 kbps')
   const limited = appFor(player([{ ...sized, ...signed, bitrate: undefined }], { adSlots: [{}] }))
@@ -448,10 +449,10 @@ test('CDN absolute expiry can invalidate a long-lived player response and the ne
   now += 4000
   const next = await source(app)
   assert.notEqual(next.url, first.url)
-  now += 39000
+  now += 7000
   assert.equal((await source(app)).url, next.url)
   assert.equal(requests, 2)
-  now += 7000
+  now += 1100
   await source(app)
   assert.equal(requests, 3)
 })

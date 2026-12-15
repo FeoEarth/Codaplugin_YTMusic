@@ -34,36 +34,41 @@ async function request(url, start, end, phase, size) {
   if (stopped || !mediaURL(url) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
       start < 0 || end < start || end >= 64 * 1024 * 1024) stop()
   const limit = end - start + 1
-  const seconds = phase === 'prefix' ? 3.5 : phase === 'full' ? 90 : 12
-  const agent = platform === 'android' ? ['--user-agent', 'Coda Android', '-H', 'Accept-Encoding: identity'] : []
+  const seconds = phase === 'prefix' ? (platform === 'ios' ? 2 : 3.5) : phase === 'full' ? 90 : 12
+  const agent = platform === 'android' ? ['--user-agent', 'Coda Android', '-H', 'Accept-Encoding: identity'] :
+    platform === 'ios' ? ['-H', 'Accept-Encoding: identity', '-H', 'Icy-MetaData: 1'] : []
   attempts++
   const { out, code } = await new Promise(resolve => {
     const proc = execFile('curl', ['-q', '-s', '--globoff', '--config', '-', '--proto', '=https', ...agent,
       '--range', start + '-' + end, '--max-filesize', String(limit), '--max-time', String(seconds),
-      '-w', '\n%{http_connect}%{http_code}:%header{content-range}\n%header{location}'],
+      '-w', '\nCoda-HTTP:%{http_connect}%{http_code}\n%header{content-range}\n%header{content-type}\n' +
+        '%header{content-length}\n%header{content-encoding}\n%header{etag}\n%header{location}'],
     { encoding: 'buffer', timeout: seconds * 1000 + 500, killSignal: 'SIGKILL', maxBuffer: limit + 18432 },
     (err, out) => resolve({ out, code: err ? Number(err.code) || -1 : 0 }))
     proc.stdin.on('error', () => {})
     proc.stdin.end('url = ' + JSON.stringify(url) + '\n')
   })
-  const split = out?.lastIndexOf(10)
-  const at = out?.lastIndexOf(10, split - 1)
-  const codes = out?.subarray(at + 1, split).toString().match(/^(\d{3})(\d{3}):([^\r\n]*)$/)
+  const at = out?.lastIndexOf('\nCoda-HTTP:') ?? -1
+  if (at < 0) stop()
+  const [line, contentRange, type, length, encoding, etag, location] = out.subarray(at + 1).toString().split('\n')
+  const codes = line.match(/^Coda-HTTP:(\d{3})(\d{3})$/)
   const connect = Number(codes?.[1] || 0), status = Number(codes?.[2] || 0)
   console.log('  CDN', phase, 'CONNECT', connect, 'HTTP', status, 'curl', code)
   if (!codes || !status || connect && connect !== 200) stop()
   if (!code && redirectCodes.includes(status)) {
-    return { status, location: out.subarray(split + 1).toString() }
+    return { status, location }
   }
   if (status !== 206) {
     if (phase === 'prefix' && status >= 300) {
-      stopped = ![404, 408, 410, 416, 500, 502, 503, 504].includes(status)
+      stopped = !(platform === 'ios' && status === 403) && ![404, 408, 410, 416, 500, 502, 503, 504].includes(status)
       return { status, media: Buffer.alloc(0) }
     }
     stop()
   }
   if (code) stop()
-  const result = { status, start, media: out.subarray(0, at), contentRange: codes[3] }
+  const headers = { 'Content-Range': contentRange, 'Content-Type': type, 'Content-Length': length || undefined,
+    'Content-Encoding': encoding, ETag: etag }
+  const result = { status, start, media: out.subarray(0, at), contentRange, headers }
   if (phase === 'prefix') {
     try { result.total = rangeBytes(result, start, end, size) } catch { stop() }
   }
@@ -120,16 +125,21 @@ const app = host(async call => {
     const file = sourceFormat(player, selected, call.url, hops)
     const seek = /^bytes=([1-9]\d*)-(\d+)$/.exec(call.headers.Range)
     const start = Number(seek?.[1] || 0)
-    if (seek && (platform !== 'android' || start > 262144 || start % 4096 || Number(seek[2]) !== start + 4095)) stop()
+    const ios = platform === 'ios'
+    if (seek && (platform === 'macos' || start > 262144 || start % 4096 || Number(seek[2]) !== start + 4095 ||
+        ios && (!prefix || app.calls.at(-2)?.url !== call.url))) stop()
+    if (ios && (call.headers.Accept !== '*/*' || call.headers['Accept-Encoding'] !== 'identity' ||
+        call.headers['Icy-MetaData'] !== '1')) stop()
     if (!file || call.method !== 'GET' || call.cookies !== false || call.redirect !== 'manual' ||
         call.userAgent !== (platform === 'android' ? 'Coda Android' : undefined) ||
-        Object.keys(call.headers).length !== 1 || !expanded && !seek && call.headers.Range !== 'bytes=0-4095' ||
-        platform !== 'android' && !/^(application|video)\/mp4/.test(file.mimeType) ||
+        Object.keys(call.headers).length !== (ios ? 4 : 1) || !expanded && !seek && call.headers.Range !== 'bytes=0-4095' ||
+        platform === 'macos' && !/^(application|video)\/mp4/.test(file.mimeType) ||
+        ios && !/^(audio|application|video)\/mp4/.test(file.mimeType) ||
         expanded && (!prefix || !hops.length && app.calls.at(-2)?.url !== call.url)) stop()
     prefixes++
     const fields = new URL(call.url).searchParams
     console.log('  offset', start, 'Music', fields.get('c') === 'WEB_REMIX', 'client version', fields.has('cver'), 'playback nonce', fields.has('cpn'))
-    if (!expanded) prefix = undefined
+    if (!expanded && !(ios && seek)) prefix = undefined
     const answer = await request(call.url, start, expanded ? 131071 : start + 4095, 'prefix', prefix?.total)
     if (redirectCodes.includes(answer.status)) {
       if (!answer.location || hops.length >= 3) stop()
@@ -138,7 +148,7 @@ const app = host(async call => {
     }
     prefix = answer
     if (answer.status === 206) reads++
-    return reply(prefix.media, prefix.status, { 'Content-Range': prefix.contentRange })
+    return reply(prefix.media, prefix.status, prefix.headers)
   }
   if (!['search', 'music/get_queue', 'player'].includes(call.path)) stop()
   if (requested && call.path !== 'player' && (call.path !== 'music/get_queue' ||

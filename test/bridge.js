@@ -1,5 +1,7 @@
 // Native calls are test doubles. The JS host preload and plugin are unmodified.
 const android = setup.device.platform === 'android'
+const ios = setup.device.platform === 'ios'
+const iosReads = []
 const importing = testVariant === 'import'
 let dispatch, registration
 let id = 0
@@ -63,6 +65,19 @@ function asyncBridge(name, key, args) {
     const init = args[0]
     const body = init.url.startsWith('https://oauth2.googleapis.com/') ?
       Object.fromEntries(args[1].split('&').map(p => p.split('=').map(decodeURIComponent))) : JSON.parse(args[1] || '{}')
+    if (ios && init.url.includes('.googlevideo.com/')) {
+      if (init.cookies || init.userAgent || init.redirect !== 'manual' || init.headers.Accept !== '*/*' ||
+          init.headers['Accept-Encoding'] !== 'identity' || init.headers['Icy-MetaData'] !== '1' ||
+          Object.keys(init.headers).length !== 4) throw Error('iOS media isolation')
+    }
+    if (ios && init.url.startsWith('https://native.googlevideo.com/')) {
+      iosReads.push(init.headers.Range)
+      const body = new Uint8Array(4096)
+      if (init.headers.Range === 'bytes=0-4095') body.set([0,0,0,24,102,116,121,112,105,115,111,109])
+      const headers = { 'content-range': init.headers.Range.replace('=', ' ') + '/1000000' }
+      Promise.resolve().then(() => turn('reply', [key, true, { status: 206, headers, body }]))
+      return
+    }
     if (init.url.startsWith('https://native.googlevideo.com/')) {
       if (!android || init.cookies || init.redirect !== 'manual' || init.headers.Range !== 'bytes=262144-266239' ||
           Object.keys(init.headers).length !== 1 || init.userAgent !== 'Coda Android') throw Error('native range')
@@ -73,14 +88,14 @@ function asyncBridge(name, key, args) {
     if (/^https:\/\/(test|edge)\.googlevideo\.com\/videoplayback\?/.test(init.url)) {
       if (init.url.startsWith('https://test.') && (init.url.includes('id=sample1') || init.url.includes('id=test&'))) {
         if (init.cookies || init.redirect !== 'manual' || init.headers.Range !== 'bytes=0-4095' ||
-            Object.keys(init.headers).length !== 1) throw Error('redirect isolation')
+            Object.keys(init.headers).length !== (ios ? 4 : 1)) throw Error('redirect isolation')
         const headers = { location: init.url.replace('https://test.', 'https://edge.') + '&redirect_counter=1' }
         Promise.resolve().then(() => turn('reply', [key, true, { status: 302, headers, body: '' }]))
         return
       }
       if (init.url.includes('id=sample')) {
         if (init.cookies || init.redirect !== 'manual' || init.headers.Range !== 'bytes=0-4095' ||
-            Object.keys(init.headers).length !== 1) throw Error('MP4 isolation')
+            Object.keys(init.headers).length !== (ios ? 4 : 1)) throw Error('MP4 isolation')
         const sample = mediaSamples[init.url.includes('id=sample2') ? 1 : 0]
         const headers = { 'content-range': 'bytes 0-' + (sample.bytes.length - 1) + '/' + sample.size }
         const body = android ? sample.base64 : new Uint8Array(sample.bytes)
@@ -280,6 +295,7 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     if (native.boundedRanges !== (android ? true : undefined)) throw Error('unexpected Android transport')
     await invoke('playback.audio@1', 'getAudioSource', [{ id: 'e1234567890', durationMs: 60000, refreshAudio: true }, 'higher'])
     if (nativeLoads !== (android ? 2 : 1)) throw Error('host refresh scope')
+    if (ios && iosReads.join(',') !== 'bytes=0-4095,bytes=262144-266239') throw Error('iOS header, seek or reuse')
     const single = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'd1234567891' }, 'higher'])
     if (!single.url.startsWith('https://edge.') || !single.url.endsWith('&redirect_counter=1') ||
         single.format !== 'm4a' || single.bitrate || single.size !== mediaSamples[0].size) throw Error('MP4 track')

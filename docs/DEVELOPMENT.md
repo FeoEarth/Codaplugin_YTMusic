@@ -14,9 +14,9 @@ npm test
 
 - `npm run build`：生成正式包及手动导入版。
 - `npm run build:candidate`：生成带来源提交标识的候选包，不更新订阅。
-- `npm run live`：匿名只读联网检查，可用 `YTM_LANG` 切换语言。
+- `npm run live` 使用 macOS 音源描述路径检查匿名只读接口，可用 `YTM_LANG` 切换语言。此命令不访问媒体服务器。
 - `npm run probe-auth`：公开登录入口与匿名接口检查。
-- `npm run live:playback -- --full`：媒体 Range、未缓存定位及完整解码检查。可设置 `YTM_PLATFORM=ios` / `macos`、`YTM_VIDEO_ID`；退出码 2 表示未取得所需证据。
+- `npm run live:playback -- --full` 检查媒体 Range、未缓存定位及完整解码。默认运行 Android 路径。用 `YTM_PLATFORM=ios` 检查 iOS 预读，也可设置 `macos` 或用 `YTM_VIDEO_ID` 指定视频。退出码 2 表示未取得所需证据。FFmpeg 解码无法验证宿主出声。
 
 双宿主桥接测试：
 
@@ -25,7 +25,7 @@ CODA_ROOT=/path/to/Coda CODA_ANDROID_ROOT=/path/to/Coda_Android \
 JSC=/path/to/jsc QJS=/path/to/qjs npm run engines
 ```
 
-QuickJS 需要支持 Uint8Array.fromBase64。测试模拟宿主回调，不代表真机播放或登录成功。候选包通过 receipt.json 记录的 sourceCommit 复现，可用 `YTM_PACKAGE` 指定测试包、`node scripts/package-id.mjs 文件.codaplugin` 核对包身份。其他实测方法见[播放说明](../PLAYBACK.md#复核方法)。
+QuickJS 需要支持 Uint8Array.fromBase64。测试模拟宿主回调，不代表真机播放或登录成功。候选包通过 receipt.json 记录的 sourceCommit 复现，可用 `YTM_PACKAGE` 指定测试包、`node scripts/package-id.mjs 文件.codaplugin` 核对包身份。Apple 宿主比较版本时忽略 `-rc.` 后缀，切换同版本构建需手动覆盖导入并确认启用。其他实测方法见[播放说明](../PLAYBACK.md#复核方法)。
 
 ## 源码与参考
 

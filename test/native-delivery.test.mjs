@@ -33,6 +33,146 @@ const source = (app, track = song) => api(app).getAudioSource(track, 'higher')
 const paths = app => app.logs.filter(r => r[0] === 'YTM route' && r[2] === 'prepared')
 const clean = value => assert.doesNotMatch(JSON.stringify(value), /private|googlevideo|https?:|Cookie|Bearer|abcdefghijk|SAPISID|1780000000000000/i)
 
+test('iOS checks the header and a disjoint seek on the same anonymous URL, then reuses only a recent proof', async () => {
+  let now = Date.now()
+  const app = run(player(), { platform: 'ios', clock: class extends Date { static now() { return now } } })
+  await app.caps['auth@1'].restoreSession(session)
+  await api(app).qualityOptions(song)
+  assert.equal(app.calls.length, 1)
+  const [a, b] = await Promise.all([source(app), source(app)])
+  assert.equal(a.url, b.url)
+  assert.equal(a.boundedRanges, undefined)
+  assert.ok(app.calls[0].headers.Authorization)
+  const checks = app.calls.slice(1)
+  assert.deepEqual(checks.map(c => c.headers.Range), ['bytes=0-4095', 'bytes=262144-266239'])
+  for (const c of checks) {
+    assert.equal(c.url, a.url)
+    assert.equal(c.redirect, 'manual')
+    assert.equal(c.cookies, false)
+    assert.equal(c.userAgent, undefined)
+    assert.ok(c.timeout > 0 && c.timeout <= 2000)
+    assert.deepEqual({ ...c.headers }, { Range: c.headers.Range, Accept: '*/*', 'Icy-MetaData': '1', 'Accept-Encoding': 'identity' })
+  }
+  assert.equal((await source(app)).url, a.url)
+  assert.equal(app.calls.length, 3)
+  now += 5100
+  await source(app)
+  assert.equal(app.calls.length, 5)
+  now += 3100
+  await source(app)
+  assert.equal(app.calls.length, 8)
+  clean(app.logs)
+})
+
+test('iOS renews a stale player before filtering qualities or selecting a file, with no retry loop', async () => {
+  for (const mode of ['options', 'source', 'stale', 'track', 'denied']) {
+    let loads = 0
+    const app = host(c => {
+      if (c.path !== 'player') return mode === 'denied' ? reply('', 403) : media(c)
+      const data = player()
+      if (++loads === 1 || mode === 'stale') data.streamingData.expiresInSeconds = '59'
+      else if (mode === 'track' && loads === 2) {
+        data.streamingData.adaptiveFormats[0].audioTrack = { id: 'other', audioIsDefault: true }
+      }
+      return reply(data)
+    }, { platform: 'ios' })
+    if (mode === 'options') {
+      assert.equal((await api(app).qualityOptions(song))[0].restriction, undefined)
+      assert.equal(app.calls.length, 2)
+    }
+    const issue = { stale: 929, track: 930, denied: 937 }[mode]
+    if (issue) await assert.rejects(source(app), e => e.details.issue === issue)
+    else assert.equal((await source(app)).format, 'm4a')
+    assert.equal(loads, 2)
+    assert.equal(app.calls.length, issue ? mode === 'denied' ? 3 : 2 : 4)
+    if (mode === 'track') {
+      await source(app)
+      assert.equal(loads, 3)
+    }
+    clean(app.logs)
+    app.dispose()
+  }
+})
+
+test('iOS limits reads on small or unknown files and never retries an unsigned denial', async () => {
+  for (const size of [undefined, 6144, 1000000]) {
+    const track = { ...file(), url: 'https://test.googlevideo.com/videoplayback?itag=140', contentLength: size }
+    const app = run(player(track), { platform: 'ios' }, c =>
+      size === 1000000 ? reply('', 403) : prefix('m4a', c.headers.Range, size))
+    if (size === 1000000) await assert.rejects(source(app), e => e.details.issue === 937)
+    else assert.equal((await source(app)).size, size)
+    assert.equal(app.calls.length, size ? 2 : 1)
+    app.dispose()
+  }
+})
+
+test('iOS refreshes a denied signed URL only once, preserving the recording and the player session', async () => {
+  for (const mode of ['fresh', 'unchanged', 'denied', 'track', 'login', '401', '429']) {
+    let loads = 0
+    const app = host(c => {
+      if (c.path === 'player') {
+        const data = player()
+        if (++loads === 2) {
+          const track = data.streamingData.adaptiveFormats[0]
+          track.url = mode === 'unchanged' ? track.url + '&cpn=changed' : track.url.replace('sig=private', 'sig=new')
+          if (mode === 'track') track.audioTrack = { id: 'dub', audioIsDefault: true }
+          if (mode === 'login') data.playabilityStatus.status = 'LOGIN_REQUIRED'
+        }
+        return reply(data)
+      }
+      if (loads === 1 && c.headers.Range !== 'bytes=0-4095') return reply('', Number(mode) || 403)
+      return mode === 'denied' && loads === 2 ? reply('', 403) : media(c)
+    }, { platform: 'ios' })
+    await app.caps['auth@1'].restoreSession(session)
+    if (mode === 'fresh') {
+      assert.ok((await source(app)).url.includes('&sig=new'))
+      const shape = JSON.parse(paths(app).at(-1)[6])
+      assert.ok(shape.renewed && shape.seekRange && shape.lastHttp === 403 && shape.reads === 4)
+    } else {
+      const issue = ({ track: 930, login: 910, 429: 939 })[mode] ?? 937
+      await assert.rejects(source(app), e => e.details.issue === issue)
+      assert.equal(paths(app).length, 0)
+      if (mode === 'unchanged' || mode === 'denied') {
+        await assert.rejects(source(app), e => e.details.issue === 937)
+        assert.match((await api(app).qualityOptions(song))[0].restriction, /^\[937\]/)
+      }
+    }
+    assert.equal(loads, Number(mode) ? 1 : 2)
+    const queries = app.calls.filter(c => c.path === 'player')
+    assert.ok(queries.every(c => c.json.videoId === song.id && c.headers.Cookie === queries[0].headers.Cookie &&
+      c.json.context.client.clientName === 'WEB_REMIX'))
+    assert.equal(app.calls.length - loads, mode === 'fresh' ? 4 : mode === 'denied' ? 3 : 2)
+    clean(app.logs)
+  }
+})
+
+test('iOS rejects mismatched seek data and falls back to another same-track AAC at its true tier', async () => {
+  for (const failure of ['offset', 'size', 'etag', '200', '416', 'timeout']) {
+    const data = player()
+    const low = file()
+    Object.assign(low, { itag: 139, audioQuality: 'AUDIO_QUALITY_LOW', bitrate: 48000,
+      url: low.url.replace('itag=140', 'itag=139') })
+    data.streamingData.adaptiveFormats.push(low)
+    const app = run(data, { platform: 'ios' }, async c => {
+      if (c.url.includes('itag=139')) return media(c)
+      const seek = c.headers.Range !== 'bytes=0-4095'
+      if (seek && failure === 'timeout') throw { code: 'timeout' }
+      if (seek && Number(failure)) return reply('', Number(failure))
+      const range = seek && failure === 'offset' ? 'bytes 0-4095' : c.headers.Range.replace('=', ' ')
+      return reply(await prefix().bytes(), 206, { 'Content-Range': range + (seek && failure === 'size' ? '/999999' : '/1000000'),
+        ETag: seek && failure === 'etag' ? '"changed"' : '"original"' })
+    })
+    const result = await source(app)
+    assert.equal(result.quality, 'standard')
+    assert.equal(result.bitrate, 48000)
+    assert.equal(app.calls.length, 5)
+    assert.ok(JSON.parse(paths(app)[0][6]).downgrade)
+    assert.equal((await source(app)).url, result.url)
+    assert.equal(app.calls.length, 5)
+    clean(app.logs)
+  }
+})
+
 test('indexed AAC checks a nonzero range once and leaves the first read to Android', async () => {
   for (const variant of ['legacyI', 'web']) {
     const f = file()
@@ -233,7 +373,7 @@ test('a native HTTP failure renews only that recording and rechecks the fresh gr
   const apple = run(player(), { platform: 'ios' })
   await source(apple)
   assert.equal((await source(apple, fresh)).boundedRanges, undefined)
-  assert.equal(apple.calls.length, 1)
+  assert.deepEqual(apple.calls.map(c => c.path), ['player', '/videoplayback', '/videoplayback'])
 })
 
 test('a player refresh cannot switch the handed-off recording to another audio language', async () => {
