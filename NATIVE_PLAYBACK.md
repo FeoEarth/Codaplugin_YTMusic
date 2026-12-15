@@ -1,6 +1,6 @@
 # 原生音频与宿主边界
 
-下文说明 1.2.9 候选版。正式版 1.2.8 保留候选 J 的交付逻辑。[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)已单独提交到宿主主分支，解决扫描后无法回读已取得的文件头和索引的问题。该修复不改变插件协议，也不会随插件安装。本次未发布 APK。[验证记录](VERIFICATION.md) · [修复对照](docs/ANDROID_READER.md)
+下文说明 1.2.9 的交付逻辑。[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)已单独提交到宿主主分支，解决扫描后无法回读已取得的文件头和索引的问题。该修复不改变插件协议，也不会随插件安装。本次未发布 APK。[验证记录](VERIFICATION.md) · [修复对照](docs/ANDROID_READER.md)
 
 ## 现有播放器能收到什么
 

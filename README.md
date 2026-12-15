@@ -4,15 +4,15 @@
 
 ## 安装
 
-在 Coda 的「设置 → 插件 → 插件源」中添加：
+将下方订阅地址添加到 Coda 的「设置 → 插件 → 插件源」。
 
 ```text
 https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 ```
 
-也可以从 [Releases](https://github.com/FeoEarth/Codaplugin_YTMusic/releases) 下载 `.codaplugin` 文件手动导入。
+也可以[下载 1.2.9 正式包](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.9/youtube-music.codaplugin)手动导入。详见[发行说明与校验值](VERIFICATION.md)。
 
-如果安装过社区版 `1.2.8-fix`，请下载 [1.2.8 正式包](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.8/youtube-music.codaplugin) 覆盖安装；两者版本号相同，可能不会自动提示更新。
+**已安装 1.2.9 候选版的用户**请用正式包覆盖安装，无需先卸载。部分 Android 宿主比较版本时忽略 `-rc` 后缀，可能不会提示更新。安装后应显示 `1.2.9`，Android 安装摘要以 `bc4f2bc656ba` 开头。
 
 ## 功能
 
@@ -27,6 +27,8 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 ## 播放
 
 Android 已有实际播放成功的用户反馈，需要使用包含[媒体读取修复](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)的宿主。Apple 端实际播放尚待验证。
+
+1.2.9 会在 Android 交付较长音轨前额外检查一个分段，每个候选文件最多多读 256 KiB。播放器能否分段读取取决于宿主，仍可能遇到 403 或中途停播。
 
 免费账号已有 Android 播放反馈，但并非所有曲目都可以播放。游客及 Premium 的完整播放仍待验证。广告流程、人机验证、地区限制、直播和受保护内容可能影响取流，部分曲目需要使用官方播放器。
 

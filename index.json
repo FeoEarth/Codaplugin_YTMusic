@@ -6,9 +6,9 @@
       "name": "YouTube Music",
       "author": "FeoEarth",
       "description": "非官方 YouTube Music，支持音乐库、歌词和公开视频搜索。部分曲目需用官方播放器。",
-      "version": "1.2.8",
-      "url": "https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.8/youtube-music.codaplugin",
-      "sha256": "0fed1e537640869956d6c728b5a4f525a975e10a0253f24a41de39352e20fff4"
+      "version": "1.2.9",
+      "url": "https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.9/youtube-music.codaplugin",
+      "sha256": "f4f15357a067adeac5af873c1e5a45de53c5ef41ead9781fbdfaaa1069956d28"
     }
   ]
 }

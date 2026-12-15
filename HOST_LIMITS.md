@@ -2,7 +2,7 @@
 
 原生播放能力、各端支持情况与 Android 变更前的建议评估范围见[原生音频与宿主边界](NATIVE_PLAYBACK.md)。仓库中没有宿主补丁或安装包。
 
-本报告针对 YouTube Music 1.2.8。[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)只涉及宿主音频读取器与回归测试，登录接口没有变化。1.2.2 的业务码 `736` 表明 `webLogin` 已经通过本地 Cookie 配对检查，读取了活动账号头，随后在频道列表中没有认出账号条目。此码不能确定具体缺失的字段，也不能证明 WebView 已完成全部加载。
+1.2.9 沿用 1.2.8 的登录协议。[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)只涉及宿主音频读取器与回归测试，登录接口没有变化。1.2.2 的业务码 `736` 表明 `webLogin` 已经通过本地 Cookie 配对检查，读取了活动账号头，随后在频道列表中没有认出账号条目。此码不能确定具体缺失的字段，也不能证明 WebView 已完成全部加载。
 
 ## Android 兼容宿主
 

@@ -1,6 +1,6 @@
 # YouTube Music 播放与实测
 
-Android 用户在使用包含[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)的宿主测试构建后确认可以播放。1.2.8 保留 1.2.7 的播放逻辑，沿用 `playback.audio@1`。旧宿主仍可能在取得 206 后核验失败。详见[回读对照](docs/ANDROID_READER.md)和[原生交付链路](NATIVE_PLAYBACK.md)。
+Android 用户在使用包含[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)的宿主测试构建后确认可以播放。1.2.9 沿用 `playback.audio@1`，新增交付前的分段检查和同轨回退。旧宿主仍可能在取得 206 后核验失败。详见[回读对照](docs/ANDROID_READER.md)和[原生交付链路](NATIVE_PLAYBACK.md)。
 
 ## 如何试听
 
@@ -12,7 +12,7 @@ Android 从较早版本升级且尚未授权时，在「权限管理 → 高级�
 
 ### 核对正式版
 
-正式版显示 `1.2.8`，Android 安装摘要以 `581bd334c7fe` 开头。[完整校验值](VERIFICATION.md)分别列出压缩包、安装内容和入口文件的摘要。第三方 `1.2.8-fix` 的版本号与本版相同。若宿主没有提示更新，可从本地文件覆盖安装正式包。
+正式版显示 `1.2.9`，Android 安装摘要以 `bc4f2bc656ba` 开头。[完整校验值](VERIFICATION.md)分别列出压缩包、安装内容和入口文件的摘要。若已安装 `1.2.9-rc` 候选包，建议从本地文件覆盖安装正式包。
 
 ## 验证页与播放授权
 
@@ -38,7 +38,7 @@ Android 从较早版本升级且尚未授权时，在「权限管理 → 高级�
 
 ## 分开处理广告素材和原曲
 
-1.2.9 当前候选版只从所选视频顶层的 `streamingData` 选择音轨。独立广告、预览、倒计时、广告服务查询和跳过按钮都不参与选档。不会访问广告链接，也不会发送广告展示、跳过或完成回执。无法从原曲文件内剪除已混入的广告。
+1.2.9 只从所选视频顶层的 `streamingData` 选择音轨。独立广告、预览、倒计时、广告服务查询和跳过按钮都不参与选档。不会访问广告链接，也不会发送广告展示、跳过或完成回执。无法从原曲文件内剪除已混入的广告。
 
 旧候选 `e3f0135c216d` 在只有广告预览时会报 `-673`。同一份真实游客响应在旧版没有可选音质，改动后有两档，并发起原曲区间读取。该对照只验证了解析和地址选择。服务端仍可能拒绝后续请求。
 
@@ -46,7 +46,7 @@ Android 从较早版本升级且尚未授权时，在「权限管理 → 高级�
 
 ## 处理规则
 
-| 条件 | 当前候选版的处理 |
+| 条件 | 1.2.9 的处理 |
 | --- | --- |
 | 播放状态 | 使用当前身份及 `WEB_REMIX` 的纯音频请求。同一视频的主入口或播放按钮返回 `playerParams` 时，按平台含义传给 `player.params`，仅保留在该会话内两分钟，最多 96 项。拒绝登录失效、身份降为游客、地区或年龄限制、视频不符等情况。只有明确的会员拒绝归为 `911` |
 | 直播 | 真实直播、即将开始、流式地址及分段格式单独处理。有固定时长的点播也可能带 `liveStreamabilityRenderer` 的轮询和结束画面字段，仅凭这些字段不再报 `918` |
@@ -95,7 +95,7 @@ J 也修复了两个签名整数各占 30 字节时对合法 95 字符数据加�
 
 在 6 条真实游客响应中抽查每条首个独立音轨，均为 `WEB_REMIX` 已签名地址，均未附 `cver` 和 `cpn`。样本包括需要广告的内容，结构统计不代表有播放权。候选 C 参照 [YouTube.js 的版本字段](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/core/Player.ts#L206-L227)与[媒体读取](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/utils/FormatUtils.ts#L38)，只对通过检查、签名绑定音轨的 Music 地址补齐缺少且未受签名保护的字段。沿用查询时的客户端版本，并为该次交付生成随机播放编号。已有播放编号、签名覆盖范围和原始查询顺序保持原样。宿主实际发送开始事件时才按原规则上报，使用本次交付的编号。
 
-Android 先匿名读取 4 KiB，已确认索引的 AAC 从非零位置开始。1.2.9 候选版对超过 1 MiB 的文件再检查一次[后续分段](NATIVE_PLAYBACK.md#129-配套-android-测试构建)。区间错误或传输超时可降档。首次 403、401 或限流时停止。后段 403 只在同一播放器确认新授权后尝试恢复。备用 MP4 必须有明确纯音频授权和有效签名，双端都检查音轨表，最多补读至 128 KiB。详见[MP4 的实际交付](NATIVE_PLAYBACK.md#mp4-的实际交付)及 [iOS 和 iPadOS 交付前检查](NATIVE_PLAYBACK.md#ios-和-ipados-交付前检查)。
+Android 先匿名读取 4 KiB，已确认索引的 AAC 从非零位置开始。1.2.9 对超过 1 MiB 的文件再检查一次[后续分段](NATIVE_PLAYBACK.md#129-配套-android-测试构建)。区间错误或传输超时可降档。首次 403、401 或限流时停止。后段 403 只在同一播放器确认新授权后尝试恢复。备用 MP4 必须有明确纯音频授权和有效签名，双端都检查音轨表，最多补读至 128 KiB。详见[MP4 的实际交付](NATIVE_PLAYBACK.md#mp4-的实际交付)及 [iOS 和 iPadOS 交付前检查](NATIVE_PLAYBACK.md#ios-和-ipados-交付前检查)。
 
 [Metrolist 使用的 InnerTubeX 客户端表](https://github.com/MetrolistGroup/innertubex/blob/96a4731632ef132eee52c8bdfd028c2dd62e194a/src/commonMain/kotlin/com/metrolist/innertubex/extraction/strategy/PlaybackClientCatalog.kt#L274-L286)将 `WEB_REMIX` 的播放查询与 Google Video 媒体请求分开。其[媒体证明规则](https://github.com/MetrolistGroup/innertubex/blob/96a4731632ef132eee52c8bdfd028c2dd62e194a/src/commonMain/kotlin/com/metrolist/innertubex/extraction/strategy/PlaybackClientCatalog.kt#L41-L48)要求与视频绑定的来源证明，会员有时适用不同规则。这是第三方实现的判断。现有 SDK 没有为插件签发该证明或移交官方播放器会话的接口。插件不生成或借用证明。新增的网络权限、播放编号、登录状态和已完成的媒体签名都不能代替服务端授权。单凭 403 无法判断具体缺少哪项条件，也无法确定有无会员或人机验证要求。
 

@@ -1,37 +1,36 @@
-# YouTube Music 1.2.8
+# YouTube Music 1.2.9 for Coda
 
-[下载正式插件](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.8/youtube-music.codaplugin) · [订阅源](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json) · [SHA-256 校验文件](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.8/SHA256SUMS)
+[下载 1.2.9 正式包](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.9/youtube-music.codaplugin) · [固定版订阅](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.9/index.json) · [持续更新订阅](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json) · [SHA-256](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.9/SHA256SUMS)
 
-## Apple 网页登录
+**从 1.2.9 候选版升级时，请下载正式包并覆盖安装，无需先卸载。** 部分 Android 宿主忽略 `-rc` 后缀，可能不会提示更新。正式版显示 `1.2.9`，Android 安装摘要以 `bc4f2bc656ba` 开头。从 1.2.8 升级可直接在原插件源检查更新。网页登录、已有会话和网络权限保持不变。
 
-修复了 iPhone、iPad 和 Mac 在 Google 登录后回到普通 YouTube 页面，点「完成」却被插件拒绝的问题。现在登录后等 YouTube 显示自己的账号，再点「完成」即可。无需切换到 YouTube Music 或选择文件。
+## 播放改进
 
-本版将社区 `1.2.8-fix` 的登录思路移植到本仓库的 [1.2.7](https://github.com/FeoEarth/Codaplugin_YTMusic/releases/tag/v1.2.7)。插件只接受 YouTube 主站、移动站和音乐站的标准 HTTPS 返回地址。地址用于检查返回站点和账号序号。插件仍会核对 Cookie 作用域，在音乐站点验证当前身份和私有歌单库。诊断仅记录固定类别，不记录返回地址或账号信息。
+- 优先选择原视频的独立音轨。Android 支持 AAC 和 Opus，Apple 端使用 AAC。对部分公开视频和 MV，可按原视频 ID 补查其他可用文件。备用 MP4 须确认只有可用的音频轨。插件不会自动换曲或切换账号。
+- Android 针对约 50–55 秒停播的反馈，在交付大于 1 MiB 的文件前额外检查跨过 1 MiB 的区间。每个待检查文件会多用一次请求和最多 256 KiB 流量，首播可能稍慢。
+- 当第一段可读、后段返回 403 时，插件可向原播放器重新确认一次授权，核对新签名或同一录音的其他可用编码。相同有效地址再次交付时，尽量保持播放编号一致。
+- iOS 和 iPadOS 交付已知长度的 AAC 前检查文件头和另一段数据，发现失效地址时可重新确认同轨授权。macOS 继续沿用原有交付方式。
 
-Android 仍从 YouTube Music 网页自动完成登录。原生播放、搜索、歌词、音乐库、旧会话格式和网络权限保持不变。若旧 Android 宿主在 HTTP 206 后核验失败，仍需使用包含[读取器修复](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)的宿主。本次只发布插件。
+**此次只发布插件。** 播放中的分段读取和失败通知取决于 Android 宿主支持。插件无法接管正在播放的请求，服务器仍可能拒绝后续读取。**50–55 秒停播是否已在真机解决仍待确认。**
 
-## 升级与核对
-
-- 已安装 1.2.7 时，在原插件源检查更新即可。有效会话可继续使用。
-- **已安装第三方 `1.2.8-fix` 时，请下载上方正式包，从本地文件覆盖安装。** 该包的清单版本也为 `1.2.8`，常规更新会跳过相同版本。无需先卸载。请核对来源及权限，Android 如遇 `936`，可在插件网络权限中单独确认 `*.googlevideo.com`。
-- Android 插件详情显示安装内容的摘要。正式版以 `581bd334c7fe` 开头，已核对的第三方包以 `7b6f79ed33ad` 开头。
-
-| 对象 | SHA-256 |
-| --- | --- |
-| `youtube-music.codaplugin` | `0fed1e537640869956d6c728b5a4f525a975e10a0253f24a41de39352e20fff4` |
-| Android 安装内容 | `581bd334c7feedae722e29a5b088cef5a60217b2a9ac55346d92fd88771edd36` |
-| `index.js` | `9fe879282f74f4c1a5e60f29608efaed7357b1a343e213f321630b4c3835020e` |
-
-## 验证范围
+## 发布验证
 
 | 检查 | 结果 |
 | --- | --- |
-| 本地回归 | 191 项通过，0 项跳过。覆盖 Apple 多种返回地址、错误站点、提前结束、账号冲突、Cookie 隔离、游客拒绝和私有库验证。比对 1.2.7 正式包，入口脚本仅登录逻辑与版本来源注释有变化 |
-| 宿主兼容 | JavaScriptCore 和 QuickJS 加载两个宿主的预加载脚本，常规与高级入口共 6 组通过，覆盖 15 项能力和 52 个方法。网页返回、网络和账号由测试程序模拟 |
-| Android 读取 | Android 插件检查器核对安装摘要，桌面 JNI QuickJS 加载正式包并注册 15 项能力。240 组时长检查通过，3 份本地生成的音频文件在格式探测后均可回读文件头 |
-| 公开登录入口 | 实际请求 Google 登录入口，HTTP 302 指向 Google 登录页并保留 YouTube 返回目标。公开授权与匿名检查 8 项通过，6 项音乐站和主站直连接口在云端不可达。未输入账号凭据 |
-| 游客检查 | 三语只读检查共 98 次请求，0 次断言失败，取得 6 份 M4A 音源描述。整曲测试在建立代理连接时收到 `CONNECT 403`，未读到 YouTube 媒体，无法验证解码或拖动 |
+| 构建与回归 | 210 项通过，0 项跳过。两次本地构建的校验值一致。对照候选提交 [8c51f3ef9840](https://github.com/FeoEarth/Codaplugin_YTMusic/commit/8c51f3ef98408cf3c0c56a5aa3eb840862e50ff2)，包内仅变更名称、版本、来源注释及候选版诊断标识 |
+| 宿主兼容 | JavaScriptCore 和 QuickJS 共 6 组桥接测试通过。另用 Android 测试宿主的安装检查器核对摘要，用桌面 JNI QuickJS 加载正式包，验证注册、缓存和刷新。桥接测试使用受控响应 |
+| 游客接口 | 简体中文、繁体中文和英文共 97 次只读请求，117 项检查通过。取得 6 份音源描述 |
+| 分段读取 | 候选版配合 Android 测试读取器，在受控播放器响应下读取公开 AAC 样本。57 次连续 HTTPS 请求取得完整文件，约 14 分 48 秒音频解码及四处跳转结果与参考文件一致 |
+| YouTube 实播 | 分别尝试游客歌曲与公开视频。云端代理建立连接时返回 `CONNECT 403`，未收到 YouTube 媒体服务器响应。未验证游客、免费账号或 Premium 的真机整曲出声、拖动、后台播放及连续切歌 |
 
-本版未使用真实 Google 免费或 Premium 账号，未在 Apple 或 Android 真机复测登录、私有库和播放出声。此前 Android 播放反馈见 [1.2.7 验证记录](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.7/VERIFICATION.md)。Google 可能限制嵌入式登录。使用非官方接口需考虑服务条款、账号验证和地区限制。
+## SHA-256
 
-[登录与隐私](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.8/LOGIN.md) · [播放与限制](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.8/PLAYBACK.md) · [诊断指南](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.8/DIAGNOSTICS.md)
+| 对象 | 摘要 |
+| --- | --- |
+| `youtube-music.codaplugin` | `f4f15357a067adeac5af873c1e5a45de53c5ef41ead9781fbdfaaa1069956d28` |
+| Android 安装内容 | `bc4f2bc656ba80b7ee9e71dddb4f05ab471cb6ef6d35e5d998730b38115c8b12` |
+| `index.js` | `60dc157b8947c271f57238d6a0c9386ed1f70d869618ec519c271a2825fb5d55` |
+
+使用非官方接口可能违反服务条款或触发账号验证、限制。部分曲目仍需使用官方播放器。反馈时请勿附带账号、Cookie、令牌或完整媒体地址。
+
+[登录与隐私](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.9/LOGIN.md) · [播放与限制](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.9/PLAYBACK.md) · [诊断指南](https://github.com/FeoEarth/Codaplugin_YTMusic/blob/v1.2.9/DIAGNOSTICS.md)
