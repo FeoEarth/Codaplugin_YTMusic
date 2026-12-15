@@ -114,6 +114,66 @@ test('Android early completion rejects partial or conflicted cookies before send
   }
 })
 
+test('Apple YouTube returns carry only the selected index into an independent Music verification', async () => {
+  for (const site of ['www.youtube.com', 'm.youtube.com', 'youtube.com', 'music.youtube.com', 'WWW.YouTube.com:443']) {
+    const url = 'https://' + site + '/?continue=https%3A%2F%2Fprivate-page%2F%3Fauthuser%3D1&authuser=%32#authuser=4'
+    const cookies = [
+      ...pair.map(c => ({ ...c, domain: '.youtube.com' })),
+      ...full.map(c => ({ ...c, domain: 'www.youtube.com', value: 'private-www' }))
+    ]
+    const app = setup({}, { platform: 'ios', url, cookies })
+    const { credentials } = await app.auth.webLogin()
+    assert.equal(credentials.userid, '@private-user')
+    assert.equal(credentials.cookieScope, 'youtube.com')
+    assert.equal(credentials.authUser, '2')
+    assert.doesNotMatch(JSON.stringify(credentials), /private-www|private-page/)
+    assert.deepEqual(app.calls.map(c => c.path), ['/', menu, 'browse'])
+    assert.equal(app.calls[0].url, origin + '/?authuser=2')
+    assert.equal(app.calls[2].json.browseId, 'FEmusic_liked_playlists')
+    for (const call of app.calls) {
+      assert.equal(new URL(call.url).origin, origin)
+      assert.doesNotMatch(call.url + call.headers.Cookie, /private-www|private-page/)
+      assert.equal(call.redirect, 'error')
+      assert.equal(call.cookies, false)
+      if (call.method === 'POST') assert.equal(call.headers['X-Goog-AuthUser'], '2')
+    }
+    privateLogs(app)
+    app.dispose()
+  }
+})
+
+test('only trusted YouTube landing pages complete Apple login, without exposing the rejected address', async () => {
+  for (const url of ['https://accounts.google.com/?continue=https://www.youtube.com/',
+    'https://consent.youtube.com/', 'https://private-unknown.youtube.com/', 'https://www.youtube.com.private-site/',
+    'https://www.youtube.com@private-site/', 'https://private-name@www.youtube.com/', 'https://m.youtube.com:444/',
+    'https://youtube.com\\@private-site/', 'http://www.youtube.com/', 'https://www.youtube.com/\nprivate-token']) {
+    const app = setup({}, { platform: 'macos', url: url + '?private-query' })
+    await failed(app, 'invalid-state', 'web', 'login-incomplete')
+    assert.equal(app.calls.length, 0)
+    assert.ok(app.logs.some(r => r[2] === (url.startsWith('https://accounts.google.com/') ? 'google-pending' : 'unexpected-return')))
+  }
+  const android = setup({}, { platform: 'android', url: 'https://www.youtube.com/' })
+  await failed(android, 'invalid-state', 'web', 'login-incomplete')
+  assert.equal(android.calls.length, 0)
+})
+
+test('a YouTube return cannot override cookie scope, account selection, menu or private library checks', async () => {
+  const apple = { platform: 'macos', url: 'https://www.youtube.com/?authuser=2' }
+  for (const domain of ['www.youtube.com', 'm.youtube.com', '.google.com']) {
+    const app = setup({}, { ...apple, cookies: pair.map(c => ({ ...c, domain })) })
+    await failed(app, 'missing-cookie', 'cookies', 'missing-cookie')
+    assert.equal(app.calls.length, 0)
+  }
+  const duplicate = setup({}, { ...apple, url: apple.url + '&authuser=3' })
+  await failed(duplicate, 'invalid-state', 'web', 'account-index')
+  assert.equal(duplicate.calls.length, 0)
+  const switched = setup({ '/': config(1) }, apple)
+  await failed(switched, 'invalid-state', 'context', 'account-index', 200)
+  assert.equal(switched.calls.length, 1)
+  await failed(setup({ [menu]: guest }, apple), 'session-invalid', 'menu', 'session-guest', 200)
+  await failed(setup({ browse: guest }, apple), 'session-invalid', 'library', 'session-guest', 200)
+})
+
 test('the final Music URL and literal page context must agree, never sweep other account indexes', async () => {
   const url = origin + '/?continue=https%3A%2F%2Fprivate-example%2F%3Fauthuser%3D1&authuser=%33#authuser=4'
   const app = setup({ '/': config('3') }, { platform: 'ios', url })

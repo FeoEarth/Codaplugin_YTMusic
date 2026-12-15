@@ -6,11 +6,17 @@ import { rejectAuth, trace } from './diagnostics'
 import { cookieLogin, type Credentials, fail, selectCookies, visitorId, webCookies } from './session'
 import { errorCode } from './tree'
 
-// Only the final Music URL can select an index. Ignore fragments, nested
-// continuation URLs and account identifiers supplied as arbitrary strings.
-function returnedIndex(coda: Coda, url: string): string | undefined {
-  if (typeof url !== 'string' || !/^https:\/\/music\.youtube\.com(?::443)?(?:[/?#]|$)/i.test(url) ||
-      /[\s\\\x00-\x1f\x7f]/.test(url)) rejectAuth(coda, 'web', 'login-incomplete')
+// Apple returns the visible page when Done is tapped. Android's cookie
+// completion returns the initial Music origin. Neither proves a login.
+function returnedIndex(coda: Coda, url: string, android: boolean): string | undefined {
+  const clean = typeof url === 'string' && !/[\s\\\x00-\x1f\x7f]/.test(url)
+  const landing = clean && /^https:\/\/(?:(music|www|m)\.)?youtube\.com(?::443)?(?:[/?#]|$)/i.exec(url)
+  if (!landing || (android && landing[1]?.toLowerCase() !== 'music')) {
+    const pending = clean && /^https:\/\/accounts\.google\.com(?::443)?(?:[/?#]|$)/i.test(url)
+    trace(coda, 'web', pending ? 'google-pending' : 'unexpected-return')
+    rejectAuth(coda, 'web', 'login-incomplete')
+  }
+  // Never replay the return URL. Only consider a top-level account index.
   const query = url.split('#', 1)[0].split('?').slice(1).join('?')
   let index: string | undefined
   for (const field of query.split('&')) {
@@ -54,7 +60,7 @@ function pageConfig(coda: Coda, html: string, selected?: string, status?: number
   return { index, visitor, hint }
 }
 
-// openWebSession has no ytcfg bridge. Read the same origin once, using only
+// openWebSession has no ytcfg bridge. Read Music independently, using only
 // this candidate's cookies. Missing optional hints cannot authorize a login.
 async function context(coda: Coda, credentials: Credentials, selected: string | undefined, check: () => void) {
   const { cookie } = cookieLogin(coda, credentials)
@@ -100,8 +106,8 @@ export const signIn: SignIn = async (coda, check) => {
       title: coda.i18n.text('login'),
       finish: { cookie: webCookies.slice() }
     } : {
-      url: 'https://accounts.google.com/ServiceLogin?continue=' + encodeURIComponent(origin),
-      title: coda.i18n.text('return-to-music'),
+      url: 'https://accounts.google.com/ServiceLogin?continue=' + encodeURIComponent('https://www.youtube.com/'),
+      title: coda.i18n.text('return-to-youtube'),
       finish: { button: coda.i18n.text('finish-login') }
     })
   } catch (e) {
@@ -114,7 +120,7 @@ export const signIn: SignIn = async (coda, check) => {
     return rejectAuth(coda, 'web', 'login-failed')
   }
   check()
-  const selected = returnedIndex(coda, result?.url)
+  const selected = returnedIndex(coda, result?.url, android)
   trace(coda, 'web', 'returned')
   return context(coda, selectCookies(coda, result.cookies, false), selected, check)
 }

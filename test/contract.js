@@ -58,9 +58,9 @@
       assert(options.finish.cookie.includes('__Secure-3PAPISID') && options.finish.cookie.includes('__Secure-3PSID'), 'host allowlist')
       return { url: 'https://music.youtube.com', cookies: cookies.slice(1) }
     }
-    assert(options.url === 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com', 'service login')
-    assert(options.finish.button && !options.finish.cookie, 'wait for the Music page')
-    return { url: 'https://music.youtube.com/', cookies }
+    assert(options.url === 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fwww.youtube.com%2F', 'service login')
+    assert(options.finish.button && !options.finish.cookie, 'wait for the YouTube page')
+    return { url: platform === 'ios' ? 'https://m.youtube.com/' : 'https://www.youtube.com/', cookies }
   }
   function assert(ok, message) { if (!ok) throw new Error(message) }
   function network(url, options, body) {

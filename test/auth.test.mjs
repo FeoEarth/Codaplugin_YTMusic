@@ -318,7 +318,7 @@ test('one tap starts the official web session immediately on Apple and Android',
       openWebSession: params => {
         events.push('web')
         options = params
-        return { url: android ? 'https://music.youtube.com' : 'https://music.youtube.com/?private=sensitive',
+        return { url: android ? 'https://music.youtube.com' : 'https://www.youtube.com/?private=sensitive',
           cookies: [
             ...cookies().map(c => ({ ...c, domain: '.google.com', value: 'other-site' })),
             ...cookies(), { name: 'other', domain: 'music.youtube.com', value: 'unused' }
@@ -336,7 +336,8 @@ test('one tap starts the official web session immediately on Apple and Android',
         '__Secure-1PAPISID', '__Secure-1PSID', 'HSID', 'SSID', 'APISID'])
       assert.equal(options.finish.button, undefined)
     } else {
-      assert.equal(options.url, 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com')
+      assert.equal(options.url, 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fwww.youtube.com%2F')
+      assert.match(options.title, /YouTube/)
       assert.equal(options.finish.button, lang === 'en' ? 'Done' : '完成')
       assert.deepEqual(Object.keys(options.finish), ['button'])
     }

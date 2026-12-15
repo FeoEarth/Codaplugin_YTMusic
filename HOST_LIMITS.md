@@ -2,7 +2,7 @@
 
 原生播放能力、各端支持情况与 Android 变更前的建议评估范围见[原生音频与宿主边界](NATIVE_PLAYBACK.md)。仓库中没有宿主补丁或安装包。
 
-本报告针对 YouTube Music 1.2.7。[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)只涉及宿主音频读取器与回归测试，登录接口没有变化。1.2.2 的业务码 `736` 表明 `webLogin` 已经通过本地 Cookie 配对检查，读取了活动账号头，随后在频道列表中没有认出账号条目。此码不能确定具体缺失的字段，也不能证明 WebView 已完成全部加载。
+本报告针对 YouTube Music 1.2.8。[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)只涉及宿主音频读取器与回归测试，登录接口没有变化。1.2.2 的业务码 `736` 表明 `webLogin` 已经通过本地 Cookie 配对检查，读取了活动账号头，随后在频道列表中没有认出账号条目。此码不能确定具体缺失的字段，也不能证明 WebView 已完成全部加载。
 
 ## Android 兼容宿主
 
@@ -41,9 +41,9 @@
 
 ## Apple 原版宿主
 
-对照 [SDK v1](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/PluginSDK/GUIDE.md) 和 [PluginInterface.swift](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/Sources/Coda/Features/Pages/Plugins/PluginInterface.swift)。自动完成按任一名称匹配，可能先在 Google 站点命中。URL 前缀也可能在目标页载入前命中。使用手动「完成」可以让用户等到音乐站点加载后再返回最终 URL 和 Cookie。插件核对 HTTPS 站点并剔除登录提供方的记录。
+对照 [SDK v1](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/PluginSDK/GUIDE.md) 和 [PluginInterface.swift](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/Sources/Coda/Features/Pages/Plugins/PluginInterface.swift)。自动完成按任一名称匹配，可能先在 Google 站点命中。URL 前缀也可能在目标页载入前命中。用户点「完成」时，宿主返回当前页面地址和 Cookie。1.2.8 将 Google 登录的返回目标设为 `https://www.youtube.com/`，用户在 YouTube 页面即可完成操作。插件只接受[列出的 HTTPS 站点](LOGIN.md#验证与隐私)，会忽略不适用于音乐站点的登录记录。
 
-两端都没有向插件开放这次登录窗口的 `ytcfg` 上下文。插件只能在窗口返回后向相同音乐站点读取一次可用配置，再独立验证账号和歌单库。授权未完成、平台拒绝嵌入式网页、返回记录不全或频道身份不明确时，插件不会绕过限制或伪造成功。
+两端都没有向插件开放这次登录窗口的 `ytcfg` 上下文。插件只能在窗口返回后向 `music.youtube.com` 读取一次可用配置，再独立验证账号和歌单库。授权未完成、平台拒绝嵌入式网页、返回记录不全或频道身份不明确时，插件不会绕过限制或伪造成功。
 
 ## 搜索取消与探索入口
 

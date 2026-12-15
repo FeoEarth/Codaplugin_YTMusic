@@ -1,7 +1,8 @@
 import type { Coda } from '../sdk/coda'
 
 export type AuthenticationStage = 'web' | 'cookies' | 'context' | 'menu' | 'channel' | 'library' | 'profile'
-type Event = 'opened' | 'returned' | 'paired' | 'companions' | 'url-index' | 'page-index' | 'default-index' |
+type Event = 'opened' | 'returned' | 'google-pending' | 'unexpected-return' |
+  'paired' | 'companions' | 'url-index' | 'page-index' | 'default-index' |
   'visitor-present' | 'unavailable' | 'signed-in' | 'unspecified' | 'confirmed' | 'selected' | 'request'
 
 export function statusCode(n: unknown): number | undefined {

@@ -1,12 +1,12 @@
 # YouTube Music for Coda
 
-独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。当前稳定版为 **1.2.7**，使用 Coda 插件格式 1，要求宿主协议 0.1.7 或更高版本。插件由 TypeScript 构建为单个 JavaScript 入口，在 JavaScriptCore 或 QuickJS 上运行。
+独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。当前稳定版为 **1.2.8**，使用 Coda 插件格式 1，要求宿主协议 0.1.7 或更高版本。插件由 TypeScript 构建为单个 JavaScript 入口，在 JavaScriptCore 或 QuickJS 上运行。
 
 **Android 播放**　用户已确认候选 J 在包含[Android 修复 `1ff9c6cae303`](https://github.com/FeoEarth/Coda_Android/commit/1ff9c6cae303c5b9db353fa0f1bef3dedad1bea9)的测试构建上可以播放。若旧版宿主在收到 HTTP 206 后核验失败，请使用包含该修复的 Coda 版本。单独更新插件无法更新宿主读取器。本次只发布插件。iOS、iPadOS 和 macOS 的实际出声尚待验证。
 
-1.2.7 沿用 J 的播放逻辑。对索引、签名关联字段和音轨信息一致的独立 AAC，Android 直接由宿主读取，省去一次插件预读。其他独立音频保留受控预读和重定向检查。备用 MP4 需确认只有一条 AAC 且没有视频轨。必须由播放器处理广告、许可或分段传输的内容仍受限制。[播放说明](NATIVE_PLAYBACK.md) · [验证记录](VERIFICATION.md)
+1.2.8 保留 1.2.7 的播放逻辑。对索引、签名关联字段和音轨信息一致的独立 AAC，Android 直接由宿主读取，省去一次插件预读。其他独立音频保留受控预读和重定向检查。备用 MP4 需确认只有一条 AAC 且没有视频轨。必须由播放器处理广告、许可或分段传输的内容仍受限制。[播放说明](NATIVE_PLAYBACK.md) · [验证记录](VERIFICATION.md)
 
-**登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在回到 YouTube Music 后点「完成」。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
+**登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在 Google 登录后会回到 YouTube。确认页面已显示自己的账号，再点「完成」，无需手动打开音乐站点。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
 
 **Android 升级后登录报 `744`**　点「前往权限管理」→ 展开「高级网络设置」→ 在「网络权限」中单独开启 `www.youtube.com` → 点页顶「保存更改」→ 重新网页登录。保留原有域名授权，无需全部允许或重新安装。若已开启仍报错，请[检查对应的 HTTPS 地址授权](LOGIN.md#android-登录报-744)。
 
@@ -26,8 +26,8 @@
 
 ## 安装与更新
 
-- [下载 YouTube Music 1.2.7](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.7/youtube-music.codaplugin) · [SHA-256](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.7/SHA256SUMS) · [GitHub Release](https://github.com/FeoEarth/Codaplugin_YTMusic/releases/tag/v1.2.7)
-- **从候选版升级**　Android 比较版本时会忽略 `-j.` 等预发布后缀。已装 1.2.7 候选版的用户可直接下载正式包，在插件设置中从本地文件覆盖安装。无需先卸载或退出登录。确认版本为 `1.2.7`，安装摘要以 `8013721f2608` 开头。
+- [下载 YouTube Music 1.2.8](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.8/youtube-music.codaplugin) · [SHA-256](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.8/SHA256SUMS) · [GitHub Release](https://github.com/FeoEarth/Codaplugin_YTMusic/releases/tag/v1.2.8)
+- **升级**　1.2.7 用户可从原订阅更新。若已安装第三方 `1.2.8-fix`，其清单也写着 `1.2.8`，宿主可能不会提示更新。请下载上方正式包，从本地文件覆盖安装，核对来源与权限，无需先卸载。Android 插件详情中的安装摘要应以 `581bd334c7fe` 开头。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
 ```text
@@ -53,15 +53,15 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 
 正式版只申请 `net` 和 `ui.web`。宿主在隔离窗口中打开网页。插件校验 YouTube Cookie、活动账号和私有歌单库后，交由宿主保存凭据。切换账号或退出会清除旧会话缓存并废弃迟到响应。登录失败或取消不会弹出文件选择器。
 
-沿用 1.0.0 至 1.2.6 的会话格式和验证流程。1.2.7 为 Android 媒体检查新增 `*.googlevideo.com`。Android 从更早版本升级时，已有的 `youtube.com` 授权不会覆盖 `www.youtube.com`。后者只用于查询当前频道列表。当前频道没有公开句柄时，插件会核对平台明确选中的身份。Android 登录失败时，查看导出记录中的[三位业务码](DIAGNOSTICS.md)即可定位失败阶段。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
+兼容 1.0.0 至 1.2.7 的有效会话。1.2.8 保留账号与私有音乐库验证，未新增权限。1.2.7 为 Android 媒体检查新增 `*.googlevideo.com`。Android 从更早版本升级时，已有的 `youtube.com` 授权不会覆盖 `www.youtube.com`。Android 插件只在核对频道列表时请求该域名。当前频道没有公开句柄时，插件会核对平台明确选中的身份。Android 登录失败时，查看导出记录中的[三位业务码](DIAGNOSTICS.md)即可定位失败阶段。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
 
 只在媒体子域使用通配符。不申请全网权限、插件存储或独立密钥槽。共享 Cookie 罐始终关闭。仅匿名媒体 GET 可以逐跳核验并跟随同一文件的重定向。账号和 API 请求拒绝重定向。诊断只使用固定阶段、错误类别、状态码以及白名单内的结构名称、数量与布尔值。参见[故障排查](LOGIN.md)和[宿主协议限制](HOST_LIMITS.md)。
 
 | 授权域名 | 用途 |
 | --- | --- |
 | `youtubei.googleapis.com` | 游客只读 InnerTube 与公开逐行歌词，无账号凭据 |
-| `music.youtube.com` | 网页登录、官方验证页、一次同站点网页配置读取、账号菜单和音乐请求。仅限音乐站点或作用域未知的会话也在这里核对频道 |
-| `www.youtube.com` | 仅供已确认适用于 YouTube 父域的会话查询 `account/accounts_list`。按此域单独签名，禁止重定向 |
+| `music.youtube.com` | Android 网页登录、官方验证页、一次音乐网页配置读取、账号菜单和音乐请求。仅限音乐站点或作用域未知的会话也在这里核对频道 |
+| `www.youtube.com` | Apple 网页登录的返回目标。仅已确认适用于 YouTube 父域的会话可在此查询 `account/accounts_list`。按此域单独签名，禁止重定向 |
 | `youtube.com` | Android 隔离网页向插件交付 YouTube 父域 Cookie 时需要精确授权 |
 | `oauth2.googleapis.com` | 仅用于刷新和撤销 1.1.0 保存的 macOS OAuth 授权 |
 | `*.googlevideo.com` | 宿主加载选中的 HTTPS `/videoplayback` 文件。需要插件预读时取首段 4 KiB，必要时补读 MP4 初始化区至 128 KiB。每次检查域名授权，不携带账号凭据 |
