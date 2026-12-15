@@ -1,0 +1,49 @@
+# 1.2.7 E 原生音频与宿主边界
+
+本次只交付独立插件。Android 源码、资源、构建配置、签名和插件协议均未修改，没有生成宿主 APK。实际出声仍待验收，见[验证记录](VERIFICATION.md)。安装后无需重新登录或增加新的域名权限。
+
+## 现有播放器能收到什么
+
+| 资源 | Android QuickJS | iOS、iPadOS、macOS JavaScriptCore |
+| --- | --- | --- |
+| 独立 AAC，MP4 音频容器 | 检查服务授权、音轨及媒体首段，向宿主返回 `m4a` | 校验服务授权、音轨及地址后返回 `m4a`。由宿主执行媒体读取 |
+| 独立 Opus，WebM 容器 | 可返回 `opus`。还需要系统提取器识别音轨、检测时长，设备具备解码器 | 未启用。原版的 Opus 文件路径按 Ogg 识别，不能据此推断 WebM 可用 |
+| 复合 MP4 | 解析器能区分 AAC 与视频总码率。实际交付关闭 | 关闭 |
+| HLS、DASH 清单、SABR、OTF 和固定片段 | 不返回清单或流式会话入口 | 同左 |
+| 必须附带自定义请求头、播放广告或取得许可证 | 不交付给单文件播放器 | 同左 |
+
+Windows 没有本次可核对的宿主源码或二进制。插件不据平台名称开放额外传输。Windows 侧如采用 Media Foundation，需要单独核对源解析器、音轨选择、可定位字节流和后台会话，不能把 AAC 解码能力当作 HLS、SABR 或复合容器的完整支持。
+
+[原版 SDK](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/PluginSDK/coda.d.ts#L159-L171) 只向宿主传单个 URL、实际音质、标题、格式、码率、长度、时长及指定的加密方案。[开发指南](https://github.com/Wow-CaiCai/Coda/blob/1e8deb626ff2b2d270bd967a2a9e1c8f674b8c4c/PluginSDK/GUIDE.md#L583-L593) 明确限制自定义播放请求头。插件保持 `playback.audio@1` 原有方法和参数。音轨标识、账号摘要、授权状态、播放器配置和到期时间留在本次会话的内存中。播放请求不会自动跳转到浏览器。
+
+## 一次取流
+
+1. `Client` 只向当前账号对应的 Music 接口请求所选视频。合并正常的音质查询和宿主预取。用同一次请求的前端版本、签名时间戳和响应接收时刻解释结果。独立处理账号类型、曲目授权和内容类型。会员标记既不能否定游客或免费账号的播放权，也不能放宽验证。
+2. `playerContext` 和 `audio` 检查真实拒绝、广告、受保护内容、直播及传输要求。只接受与请求完全一致的视频 ID。区分录音、官方 MV、用户视频和未知类型。仅有已签名地址不能排除广告、DRM 或媒体请求被拒绝的可能。
+3. `formats` 和 `audio-tags` 同时查看格式及地址上的语言、`acont` 和 DRC 标记。以原声优先，拒绝替代配音及彼此冲突的标签。同一视频的音轨与完整时长相差超过两秒时，该音轨不参与可播放排序。音质只能来自实际选择的音轨。复合文件的 `bitrate`、`averageBitrate` 和总字节数均不能证明音频码率。
+4. `resource` 保存当前响应的解析结果。媒体期限取响应接收时刻加 `expiresInSeconds` 与绝对 `expire` 中较早的一项，预留 60 秒。Android `media` 使用宿主相同的 User-Agent 和独立的匿名 Range 请求。检查内容类型、容器、范围起点、长度及总大小。206 必须覆盖申请区间或提前到达已知文件末尾。该检查没有解码音频。
+5. 同一响应和选档只复用完成的检查，最多 10 秒。并发跟随者最多等 400 毫秒，随后可独立读取。一次交付的媒体检查共用 6.5 秒预算。有效 HTTP 响应的容器或字节不符合预期时，最多检查同曲、同语言、同一档位、同一动态范围的另一种容器一次。
+6. 预读收到 HTTP 410 或等待期间过期，可在交付前移除这份响应、重新向 Music 查询一次，重新验证身份和所有播放条件。要求原视频、内容类型、itag、语言、音轨、DRC、编码、档位、时长和大小一致，避免把换曲或换语言当成续址。401、403、429、权限拒绝和认证挑战不会触发续址。上报只响应宿主的真实 `start` 事件。
+7. 宿主拿到资源后负责播放器、队列和缓存。插件没有正在播放的字节流、系统音频焦点或暂停、切网、拖动回调。已有的预取与跨平台匹配仍由宿主调度，插件不猜测下一首，不会在播放失败后静默替换视频 ID。
+
+## 参考实现与差距
+
+- [Metrolist 14.1.0](https://github.com/MetrolistGroup/Metrolist/tree/411fe605776ef01889297f6ee71e9d78ec2620c0) 的 `PlaybackResource` 分开记录播放上下文、有效期、轨道和传输。`ExoPlaybackPlayer` 接入 Media3，`HttpRangeInputStream` 在每次读和定位时控制字节范围。`SabrInputStream` 还需要持有会话、分段状态、时间位置与本地缓冲。原生传输的生命周期长于一次 JS 调用。
+- [InnerTubeX 0.14.0](https://github.com/MetrolistGroup/innertubex/tree/8d6cfd71e7342a3b6741a382d9fc6edf92a1fdde) 的 `InnerTubeExtractor` 区分消费者能否执行受限范围请求、能否承载分段协议。`FormatSelectors` 区分原声和本地化配音。参考 [YouTube.js](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/parser/classes/misc/Format.ts) 的音轨标签结构及 [yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/66f1f42f88c01399e4e80b415210c89b40ecd2a3/yt_dlp/extractor/youtube/_video.py#L3549-L3623) 对格式身份和不完整音频的处理。
+- [QuackJS](https://github.com/MetrolistGroup/quackjs/tree/d867d98f9f2562009399cdfecd67e626a086f878) 将播放器解析和每次运算分离。本插件不引入解释器、远程脚本执行或中转服务。配置能更新，已验证的 `s` 布局仍仅覆盖 `6a2b8527 / 20796`，未知布局保持受限。不会改写 `n`、伪造媒体证明或自动跳过广告。普通签名、设备证明及访问许可是不同条件。仅凭 CDN 403 无法定位其中哪一项缺失。
+- Android 的 [PluginAudio](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginAudio.kt#L140-L241) 和 [MediaRequests](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/MediaRequests.kt#L22-L31) 负责解析描述、核验音轨和重建 GET。只保留固定标识、identity 编码、Range、If-Range。脚本自有 Cookie 和请求头不能转交。`PlaybackResolutionScheduler` 能识别 URL 有效期，`QueuePrefetcher` 决定预加载预算。播放失败重试时可能命中旧描述，正式协议也没有同资源续址回调。
+- 原版 Apple 的 `ScriptAudioSource`、`RemoteAudioSource` 和 `AudioFileStream` 路径支持单文件加载与定位。若扩展分段播放，需要专门的原生资源加载和播放通道，对每个子请求执行权限检查。HLS 还需要处理清单刷新、轨道选择和媒体分片。SABR 需要单独实现传输会话。插件未声明这些能力。
+
+## Android 可能涉及的文件，供修改前评估
+
+**以下仅为范围说明，未实施，也不表示已经得到授权。** 路径相对于 `app/src/main/java/org/feoearth/coda/`。各项可单独评估，均应对所有平台插件通用。现有播放器验证、沙箱、网络域名授权、重定向检查和凭据隔离必须保留。
+
+| 范围 | 可能需要的改动及影响 |
+| --- | --- |
+| `plugins/CodaRuntime.kt`、`plugins/PluginAudio.kt` | 协商可选传输能力，校验有效期和同轨刷新句柄。保持旧插件的单 URL 行为，不改变现有插件格式 |
+| `PlaybackService.kt`、`OfficialAudio.kt`、`PlaybackQuality.kt` | 主播放器和 AutoMix 备用播放器都禁用视频轨。检查复合 MP4 的真实音频轨、解码器和码率，杜绝把总码率算作音频码率 |
+| `StreamingAudioCache.kt`、`AudioDownload.kt`、`DownloadRights.kt` | 禁止混合视频文件进入纯音频缓存和下载目录。避免过期、不同账号或格式间复用错误字节 |
+| `plugins/PluginMedia.kt`、`MediaRequests.kt`、`PlaybackRecovery.kt`、`PlaybackRouting.kt` | 每跳复核网络许可，只允许经宿主验证的无凭据请求上下文。处理失败描述失效、一次受控原位续址与定位，保持手动锁定音源 |
+| 通用 Media3 DataSource 与测试 | 分段传输需独立设计与授权。覆盖 Android 8 起的解码器差异、两个播放实例、缓存权限、其他插件和平台回归。无需内置 YouTube 专属业务 |
+
+即使实现这些扩展，也不能保证解决特定账号的 403、必须经官方播放器完成的广告或验证。任何 Android 变更都需要事先说明并另获明确许可。
