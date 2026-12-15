@@ -126,6 +126,7 @@ export function mediaDelivery(api: Client) {
     const checks: Checks = recent.get(resource) ?? { items: new Map() }
     recent.set(resource, checks)
     function selectPath(t: Choice) {
+      path.normalizedN = !!t.context?.normalizedN
       path.selected = t.inspect ? 3 : t.source.format === 'opus' ? 2 : 1
       path.tier = tiers.indexOf(t.quality) + 1
     }
@@ -175,7 +176,7 @@ export function mediaDelivery(api: Client) {
         api.check()
         if ('issue' in result) result.alternate = true
       }
-      const proof: Shape = { selected: path.selected, fallback: !!path.fallback, videoTrack: !!path.videoTrack }
+      const proof: Shape = { selected: path.selected, normalizedN: path.normalizedN, fallback: !!path.fallback, videoTrack: !!path.videoTrack }
       if ('issue' in result && result.issue === Issue.MediaDenied) {
         // Apply an explicit refusal across this response, even if the
         // request was slower than another caller's format check.

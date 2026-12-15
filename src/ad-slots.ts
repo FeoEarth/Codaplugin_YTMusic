@@ -32,43 +32,74 @@ function emptyForecast(item: Raw) {
     Object.keys(item).length === 1
 }
 
+// Only allow a single renderer alongside known tracking metadata. Its
+// values are not inspected. Another renderer changes playback semantics.
+function single(value: Raw, name: string) {
+  return !!value?.[name] && Object.keys(value).every(k => k === name || k === 'trackingParams' || k === 'adSlotLoggingData')
+}
+
+function offset(value: unknown) {
+  // Proto JSON may represent millisecond integers as decimal strings.
+  const n = typeof value === 'string' && /^(0|[1-9]\d{0,15})$/.test(value) ? Number(value) : value
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined
+}
+
+const enum Hold {
+  None = 0, Placement = 1, UnknownLayout, NoSkip, Timing, Identity, Pairing
+}
+
 // WEB_REMIX can send the ad video, its skip control and the requested
 // recording as separate resources. Pair every control with its own layout,
 // never by array order. A time offset alone does not identify a skip control.
 // Read no creative URL or ping. No clock, click or playback event is simulated.
-function separateSkippableAds(slots: Raw[], videoId: string) {
-  if (!videoId || !slots.length) return false
+function inspectPairs(slots: Raw[], videoId: string): Hold {
+  if (!videoId) return Hold.Identity
   const videos = new Map<string, number>(), controls = new Map<string, number>()
   for (const item of slots) {
     const slot = item.adSlotRenderer
     const layout = slot?.fulfillmentContent?.fulfilledLayout ?? slot?.fulfilledLayout
-    const media = layout?.playerBytesAdLayoutRenderer
-    const clip = media?.renderingContent?.instreamVideoAdRenderer ?? media?.instreamVideoAdRenderer
-    const buttons = layout?.inPlayerAdLayoutRenderer?.renderingContent?.instreamAdPlayerOverlayRenderer?.skipOrPreviewRenderer
-    const skip = buttons?.skipAdRenderer
-    if (!layout || Object.keys(layout).length !== 1 || !!clip === !!skip) return false
-    if (slot.fulfillmentContent && (slot.fulfilledLayout || Object.keys(slot.fulfillmentContent).length !== 1)) return false
-    const content = (media ?? layout.inPlayerAdLayoutRenderer).renderingContent
-    if (content && Object.keys(content).length !== 1) return false
-    const offset = (clip ?? skip).skipOffsetMilliseconds
-    if (!Number.isSafeInteger(offset) || offset < 0) return false
-    if (clip) {
+    if (!layout || slot.fulfillmentContent && (slot.fulfilledLayout || !single(slot.fulfillmentContent, 'fulfilledLayout'))) {
+      return Hold.UnknownLayout
+    }
+    const media = layout.playerBytesAdLayoutRenderer
+    if (media && single(layout, 'playerBytesAdLayoutRenderer')) {
+      if (media.renderingContent &&
+          (media.instreamVideoAdRenderer || !single(media.renderingContent, 'instreamVideoAdRenderer'))) return Hold.UnknownLayout
+      const clip = media.renderingContent?.instreamVideoAdRenderer ?? media.instreamVideoAdRenderer
+      if (!clip) return Hold.UnknownLayout
+      if (clip.isSkippable != null && clip.isSkippable !== true) return Hold.NoSkip
+      const ms = offset(clip.skipOffsetMilliseconds)
+      if (ms == null) return clip.skipOffsetMilliseconds == null ? Hold.NoSkip : Hold.Timing
       const key = clip.layoutId ?? media.adLayoutMetadata?.layoutId
       if (typeof key !== 'string' || !key || videos.has(key) ||
           media.adLayoutMetadata?.layoutId != null && media.adLayoutMetadata.layoutId !== key ||
           typeof clip.externalVideoId !== 'string' || !/^[\w-]{11}$/.test(clip.externalVideoId) ||
-          clip.externalVideoId === videoId || clip.isSkippable != null && clip.isSkippable !== true) return false
-      videos.set(key, offset)
+          clip.externalVideoId === videoId) return Hold.Identity
+      videos.set(key, ms)
     } else {
+      const content = layout.inPlayerAdLayoutRenderer?.renderingContent
+      if (!single(layout, 'inPlayerAdLayoutRenderer') || !single(content, 'instreamAdPlayerOverlayRenderer')) {
+        return Hold.UnknownLayout
+      }
+      const buttons = content.instreamAdPlayerOverlayRenderer.skipOrPreviewRenderer
+      const skip = buttons?.skipAdRenderer
+      if (!skip?.skippableRenderer || typeof skip.skippableRenderer !== 'object' ||
+          Array.isArray(skip.skippableRenderer)) return Hold.NoSkip
+      if (!single(buttons, 'skipAdRenderer')) return Hold.UnknownLayout
+      const ms = offset(skip.skipOffsetMilliseconds)
+      if (ms == null) return Hold.Timing
       const key = slot.adSlotMetadata?.triggeringSourceLayoutId
-      if (typeof key !== 'string' || !key || controls.has(key) || Object.keys(buttons).length !== 1 ||
-          !skip.skippableRenderer || typeof skip.skippableRenderer !== 'object' || Array.isArray(skip.skippableRenderer)) return false
-      controls.set(key, offset)
+      if (typeof key !== 'string' || !key || controls.has(key)) return Hold.Pairing
+      controls.set(key, ms)
     }
   }
-  if (!videos.size || videos.size !== controls.size) return false
-  for (const [key, offset] of videos) if (controls.get(key) !== offset) return false
-  return true
+  if (!controls.size) return Hold.NoSkip
+  if (videos.size !== controls.size) return Hold.Pairing
+  for (const [key, ms] of videos) {
+    if (!controls.has(key)) return Hold.Pairing
+    if (controls.get(key) !== ms) return Hold.Timing
+  }
+  return Hold.None
 }
 
 export function advertising(data: Raw) {
@@ -93,13 +124,15 @@ export function advertising(data: Raw) {
   const breaks = lookups.length
   // A service lookup may accompany the two slots. It is not itself an
   // ad creative. Unknown renderers and concrete additional breaks stay held.
-  const skippable = !!instream && configs.length === playerAds && !entries(data.adBreaks) &&
+  const known = configs.length === playerAds && !entries(data.adBreaks) &&
     slots.length === adSlots && breaks + forecasts === adPlacements && lookups.every(entry => {
       const renderer = entry.adPlacementRenderer.renderer
       const lookup = renderer.adBreakServiceRenderer
-      return Object.keys(renderer).length === 1 && !Array.isArray(lookup) && typeof lookup === 'object' &&
-        Object.keys(lookup).every(k => k === 'prefetchMilliseconds' || k === 'getAdBreakUrl')
-    }) && separateSkippableAds(slots, data.videoDetails?.videoId)
-  return { adSlots, adPlacements, playerAds, inactive, forecasts, filled: layouts.length, instream, overlays, breaks, skippable,
+      return single(renderer, 'adBreakServiceRenderer') && !Array.isArray(lookup) && typeof lookup === 'object' &&
+        Object.keys(lookup).every(k => k === 'prefetchMilliseconds' || k === 'getAdBreakUrl' || k === 'trackingParams')
+    })
+  const adHold = !instream ? Hold.None : !known ? Hold.Placement : inspectPairs(slots, data.videoDetails?.videoId)
+  const skippable = !!instream && adHold === Hold.None
+  return { adSlots, adPlacements, playerAds, inactive, forecasts, filled: layouts.length, instream, overlays, breaks, skippable, adHold,
     needsAdPlayer: !!(adSlots || adPlacements > forecasts || playerAds > inactive || entries(data.adBreaks)) }
 }

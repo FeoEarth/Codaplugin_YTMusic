@@ -116,7 +116,7 @@ function asyncBridge(name, key, args) {
       }
     } else if (finiteVideo && init.url.includes('/player?')) {
       const url = 'https://test.googlevideo.com/videoplayback?mime=audio%2Fmp4&expire=' + (Math.floor(Date.now()/1000) + 3600)
-      const bound = url + '&itag=140&id=test&sparams=id%2Cexpire%2Citag%2Cmime'
+      const bound = url + '&itag=140&id=test&sparams=id%2Cexpire%2Citag%2Cmime&c=WEB_REMIX&n=abcdefghijklmnopqr'
       const signatureCipher = body.videoId === 'b1234567890'
         ? 'url=' + encodeURIComponent(bound) + '&s=' + encodeURIComponent(sampleEnvelope.wire) + '&sp=sig'
         : 'url=' + encodeURIComponent(url) + '&sig=ready&sp=sig'
@@ -239,7 +239,7 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
     let playbackError
     try { await invoke('playback.audio@1', 'getAudioSource', [track, 'higher']) } catch (e) { playbackError = e }
     if (playbackError?.code !== 'no-stream' || playbackError.details?.issue !== 923 ||
-        playbackError.details?.code !== (android && setup.pluginVersion.includes('-g.') ? -600 : 923) ||
+        playbackError.details?.code !== (android && setup.pluginVersion.includes('-h.') ? -600 : 923) ||
         playbackError.details.structure?.cipher !== 1 || JSON.stringify(playbackError).includes('sensitive-signature')) {
       throw Error('lost playback diagnostic')
     }
@@ -263,7 +263,9 @@ pendingCall('activate', []).then(() => scenario((cap, name, args) =>
       challenge = false
     }
     const decoded = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'b1234567890' }, 'higher'])
-    if (!decoded.url.endsWith('&sig=' + encodeURIComponent(sampleEnvelope.signature))) throw Error('media envelope')
+    if (!decoded.url.includes('&n=f6FCi5s67ARMHK&sig=' + encodeURIComponent(sampleEnvelope.signature) + '&cver=')) {
+      throw Error('media envelope and n')
+    }
     const renewed = await invoke('playback.audio@1', 'getAudioSource', [{ id: 'c1234567890' }, 'higher'])
     const expected = android ? 2 : 1
     if (renewals !== expected || renewed.bitrate !== 128000 || !renewed.url.endsWith('&sig=renew' + expected) ||

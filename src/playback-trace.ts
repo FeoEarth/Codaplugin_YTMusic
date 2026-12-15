@@ -17,11 +17,11 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
   const selection = stage === 'selection' || stage === 'options' || stage === 'rejected'
   const keys = selection
     ? ['matched', 'audioOnlyAllowed', 'authorized', 'audio', 'aac', 'opus', 'mp4', 'muxed', 'direct', 'adSlots',
-       'cipher', 'cipherHeld', 'cipherUnresolved', 'unpacked', 'drm', 'filled', 'instream', 'breaks', 'skippable', 'separateAd', 'needsAdPlayer',
+       'cipher', 'cipherHeld', 'cipherUnresolved', 'unpacked', 'normalizedFiles', 'drm', 'filled', 'instream', 'breaks', 'adHold', 'skippable', 'separateAd', 'needsAdPlayer',
        'candidates', 'pendingMP4', 'signatureConfigured', 'tiers', 'playable', 'restricted', 'estimated']
     : ['tier', 'expanded']
   const fields: Shape = {}
-  for (const key of [...keys, 'mediaHttp', 'reads', 'fallback', 'renewed', 'cache', 'videoTrack']) {
+  for (const key of [...keys, 'normalizedN', 'mediaHttp', 'reads', 'fallback', 'renewed', 'cache', 'videoTrack']) {
     const value = shape[key]
     if (typeof value === 'boolean' || Number.isInteger(value)) fields[key] = value
   }
@@ -41,6 +41,7 @@ export function route(api: Client, stage: Stage, shape: Shape, format: Format = 
 export function exportedIssue(api: Client, issue: Issue, s: Shape) {
   if (!build || String(api.coda.device.platform) !== 'android') return issue
   if (issue === Issue.AdsAndCipher || issue === Issue.Ads) {
+    if (s.audioOnlyAllowed && s.adHold) return -(issue === Issue.AdsAndCipher ? 670 : 680) - Number(s.adHold)
     const mask = (s.muxed || s.mp4 ? 1 : 0) + (s.audioOnlyAllowed ? 2 : 0) +
       (s.instream ? 4 : 0) + (s.breaks ? 8 : 0)
     return -(issue === Issue.AdsAndCipher ? 600 : 616) - mask
@@ -52,7 +53,8 @@ export function exportedIssue(api: Client, issue: Issue, s: Shape) {
       (s.audioOnlyAllowed ? 2 : 0) - (s.signatureConfigured ? 4 : 0) - (s.separateAd ? 16 : 0)
   }
   if (issue >= Issue.MediaPermission && issue <= Issue.VideoTrack) {
-    return (s.separateAd ? -800 : -700) - (issue - Issue.MediaPermission) * 10 - Number(s.selected || 0) - (s.fallback ? 4 : 0)
+    const base = (s.normalizedN ? 400 : 700) + (s.separateAd ? 100 : 0)
+    return -base - (issue - Issue.MediaPermission) * 10 - Number(s.selected || 0) - (s.fallback ? 4 : 0)
   }
   return issue
 }
@@ -63,5 +65,5 @@ export function labelPath(s: Shape) {
   const tracks = s.streamingData ? ' A' + n(s.aac) + 'O' + n(s.opus) + 'M' + n(s.mp4) + 'V' + n(s.muxed) : ''
   const outcome = s.needsAdPlayer ? ' G' + n(s.instream) + '/' + n(s.breaks) :
     s.selected ? ' T' + s.selected + 'R' + n(s.reads) + (s.fallback ? 'F' : '') : ''
-  return build + tracks + (s.separateAd ? ' S' : '') + outcome + ' · '
+  return build + tracks + (s.separateAd ? ' S' : '') + (s.normalizedN ? ' N' : '') + outcome + ' · '
 }

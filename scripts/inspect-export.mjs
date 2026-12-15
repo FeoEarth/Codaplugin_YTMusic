@@ -17,8 +17,13 @@ export function decode(code) {
     return { issue: (n - 632) % 16 < 8 ? 922 : 934, ...(n >= 648 && { separateAd: true }),
       mp4Candidate: !!(mask & 1), audioAllowed: !!(mask & 2), signatureConfigured: !!(mask & 4), phase: 'selection' }
   }
-  if (700 <= n && n < 860 && n % 100 < 60 && n % 10 < 8) {
-    return { issue: 936 + Math.floor(n % 100 / 10), ...(n >= 800 && { separateAd: true }),
+  if (n >= 671 && n <= 686 && n % 10 >= 1 && n % 10 <= 6) {
+    return { issue: n < 680 ? 923 : 920, phase: 'ad-gate', audioAllowed: true, instream: true,
+      hold: ['placement', 'layout', 'no-skip', 'timing', 'identity', 'pairing'][n % 10 - 1] }
+  }
+  if ((400 <= n && n < 560 || 700 <= n && n < 860) && n % 100 < 60 && n % 10 < 8) {
+    return { issue: 936 + Math.floor(n % 100 / 10), ...(n < 600 && { normalizedN: true }),
+      ...((n >= 800 || n >= 500 && n < 600) && { separateAd: true }),
       format: ['unknown', 'aac', 'opus', 'mp4'][n % 10 % 4],
       fallback: n % 10 >= 4, phase: 'media' }
   }

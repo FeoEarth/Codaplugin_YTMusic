@@ -1,5 +1,6 @@
 import { envelope } from './envelope'
-import { mediaSignature } from './media-signature'
+import { mediaSignature, supportedPlayer } from './media-signature'
+import { normalizeMediaN } from './media-n'
 import { container, knownContainer, metric } from './formats'
 import { type Raw, rows, str } from './tree'
 
@@ -45,9 +46,9 @@ export function fileIssue(f: Raw) {
   if (f.type === 'FORMAT_STREAM_TYPE_SABR') return Issue.ServerAbr
 }
 
-export type MediaContext = { addVersion: boolean, addNonce: boolean }
+export type MediaContext = { addVersion: boolean, addNonce: boolean, normalizedN?: boolean }
 type Address = { context?: MediaContext, url: string, expires?: number, signed: boolean, signedAudio: boolean,
-  signedFile: boolean, boundMedia: boolean, itag?: number, size?: number, unpacked?: boolean }
+  signedFile: boolean, boundMedia: boolean, unsignedN?: boolean, itag?: number, size?: number, unpacked?: boolean }
 const signaturePattern = /^[a-zA-Z0-9_.~-]{1,1024}={0,2}$/
 
 function unpack(f: Raw, raw: unknown, permitted: boolean, signatureTimestamp?: number): Address | Issue {
@@ -93,15 +94,28 @@ function resolve(f: Raw, permitted: boolean, signatureTimestamp?: number): Addre
   return resolved
 }
 
-// A SABR endpoint can share the CDN's /videoplayback path. A regular file
-// must be distinct from every protocol endpoint advertised by this response.
+// A SABR endpoint can share the CDN's /videoplayback path. Check the raw
+// file, the resolved envelope and any locally normalized URL.
+function protocol(url: string, media: Raw) {
+  if (url === media.serverAbrStreamingUrl) return Issue.ServerAbr
+  if (url === media.hlsManifestUrl || url === media.dashManifestUrl) return Issue.Manifest
+}
+
 export function address(f: Raw, media: Raw, permitted = false, signatureTimestamp?: number): Address | Issue {
-  if (f.url && f.url === media.serverAbrStreamingUrl) return Issue.ServerAbr
-  if (f.url && (f.url === media.hlsManifestUrl || f.url === media.dashManifestUrl)) return Issue.Manifest
+  const raw = typeof f.url === 'string' && protocol(f.url, media)
+  if (raw) return raw
   const result = resolve(f, permitted, signatureTimestamp)
   if (typeof result === 'number') return result
-  if (result.url === media.serverAbrStreamingUrl) return Issue.ServerAbr
-  if (result.url === media.hlsManifestUrl || result.url === media.dashManifestUrl) return Issue.Manifest
+  const blocked = protocol(result.url, media)
+  if (blocked) return blocked
+  // Both direct and wrapped files must have a signed identity. Either
+  // signature can protect the n field. Never change a protected field.
+  if (permitted && result.context && result.unsignedN && signatureTimestamp === supportedPlayer.signatureTimestamp) {
+    const url = normalizeMediaN(result.url)
+    if (url !== result.url) {
+      return protocol(url, media) ?? { ...result, url, context: { ...result.context, normalizedN: true } }
+    }
+  }
   return result
 }
 
@@ -119,7 +133,7 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
       const cut = part.indexOf('=')
       const key = decodeURIComponent(cut < 0 ? part : part.slice(0, cut))
       if (!['s', 'sig', 'signature', 'expire', 'mime', 'live', 'source', 'itag', 'id', 'sparams', 'lsparams',
-        'c', 'cpn', 'cver', 'sabr', 'ump', 'sq', 'range', 'otf', 'clen'].includes(key)) continue
+        'c', 'cpn', 'cver', 'n', 'sabr', 'ump', 'sq', 'range', 'otf', 'clen'].includes(key)) continue
       if (fields.has(key)) return key === 'expire' ? Issue.Expiry : Issue.UnsafeUrl
       fields.set(key, cut < 0 ? '' : decodeURIComponent(part.slice(cut + 1)))
     }
@@ -151,12 +165,14 @@ function validate(f: Raw, url: unknown): (Address & { signature?: string, signat
     ['id', 'itag', 'mime', 'expire'].every(key => fields.get(key) && covered.includes(key)))
   // Add only missing playback context to a Music URL. Both signatures
   // can protect fields, even ones the service left empty or omitted.
-  const locked = (name: string) => fields.has(name) || !!covered?.includes(name) ||
-    !!fields.get('lsparams')?.split(',').includes(name)
+  const local = fields.get('lsparams')?.split(',')
+  const protectedField = (key: string) => !!covered?.includes(key) || !!local?.includes(key)
+  const locked = (key: string) => fields.has(key) || protectedField(key)
+  const unsignedN = fields.has('n') && !protectedField('n')
   const context = fields.get('c') === 'WEB_REMIX' && signature && boundMedia
     ? { addVersion: !locked('cver'), addNonce: !locked('cpn') } : undefined
   const signedFile = !!(mime && signature && expires)
-  return { url, expires, itag, size, boundMedia, context, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
+  return { url, expires, itag, size, boundMedia, unsignedN, context, signature, signatureName: fields.has('sig') ? 'sig' : 'signature',
     signed: !!signature, signedFile, signedAudio: signedFile && type.startsWith('audio/') }
 }
 

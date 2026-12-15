@@ -8,15 +8,20 @@ import { host, reply } from '../test/host.mjs'
 function paired(player, id) {
   const slots = (player?.adSlots || []).map(s => s?.adSlotRenderer)
   const layout = s => s?.fulfillmentContent?.fulfilledLayout || s?.fulfilledLayout
-  const clips = slots.map(s => layout(s)?.playerBytesAdLayoutRenderer?.renderingContent?.instreamVideoAdRenderer).filter(Boolean)
+  const time = v => typeof v === 'string' && /^(0|[1-9]\d{0,15})$/.test(v) ? Number(v) : v
+  const clips = slots.map(s => {
+    const media = layout(s)?.playerBytesAdLayoutRenderer
+    const clip = media?.renderingContent?.instreamVideoAdRenderer ?? media?.instreamVideoAdRenderer
+    if (clip) return { ...clip, layoutId: clip.layoutId ?? media.adLayoutMetadata?.layoutId }
+  }).filter(Boolean)
   return clips.length * 2 === slots.length && clips.length > 0 && new Set(clips.map(c => c.layoutId)).size === clips.length &&
     clips.every(c => c.externalVideoId && c.externalVideoId !== id && c.layoutId && c.isSkippable !== false &&
-      Number.isSafeInteger(c.skipOffsetMilliseconds) && c.skipOffsetMilliseconds >= 0 &&
+      Number.isSafeInteger(time(c.skipOffsetMilliseconds)) && c.skipOffsetMilliseconds >= 0 &&
       slots.filter(s => {
         const ui = layout(s)?.inPlayerAdLayoutRenderer?.renderingContent?.instreamAdPlayerOverlayRenderer
         const skip = ui?.skipOrPreviewRenderer?.skipAdRenderer
         return s?.adSlotMetadata?.triggeringSourceLayoutId === c.layoutId &&
-          skip?.skippableRenderer && skip.skipOffsetMilliseconds === c.skipOffsetMilliseconds
+          skip?.skippableRenderer && time(skip.skipOffsetMilliseconds) === time(c.skipOffsetMilliseconds)
       }).length === 1)
 }
 

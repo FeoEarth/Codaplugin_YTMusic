@@ -1,5 +1,6 @@
 // Development-only checks. The guest transport and signed URL stay outside
 // the decoder. FFmpeg sees one temporary loopback path, never a media URL.
+import { normalizeMediaN } from '../src/media-n.ts'
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
@@ -36,8 +37,19 @@ export function sourceFormat(player, id, url) {
       !(Number(fields.get('expire')) * 1000 > Date.now()) || !fields.get('mime')?.startsWith('audio/'))) return
   for (const f of [...(media?.adaptiveFormats || []), ...(media?.formats || [])]) {
     const form = new URLSearchParams(f.signatureCipher || f.signature_cipher || f.cipher || '')
-    const base = f.url || form.get('url')
-    if (!mediaURL(base) || !url.startsWith(base)) continue
+    let base = f.url || form.get('url')
+    if (!mediaURL(base)) continue
+    const raw = new URL(base).searchParams
+    if (raw.getAll('n').length > 1) continue
+    if (!url.startsWith(base)) {
+      const protectedKeys = (raw.get('sparams') || '').split(',')
+      if (raw.get('c') !== 'WEB_REMIX' || raw.getAll('n').length !== 1 ||
+          protectedKeys.includes('n') || raw.get('lsparams')?.split(',').includes('n') ||
+          !['id', 'expire', 'itag', 'mime'].every(k => raw.get(k) && protectedKeys.includes(k)) ||
+          !(fields.get('sig') || fields.get('signature')) || !f.itag) continue
+      base = normalizeMediaN(base)
+      if (!url.startsWith(base)) continue
+    }
     const suffix = url.slice(base.length)
     if (!/^(?:&(?:sig|signature)=[\w.%~-]+)?(?:&cver=[\d.]+)?(?:&cpn=[\w-]{16})?$/.test(suffix)) continue
     if (/^&sig(?:nature)?=/.test(suffix) && !['s', 'signature', 'sig'].some(k => form.has(k))) continue

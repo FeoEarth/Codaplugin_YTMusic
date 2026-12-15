@@ -1,4 +1,4 @@
-# 1.2.7 G 原生音频与宿主边界
+# 1.2.7 H 原生音频与宿主边界
 
 本次只交付独立插件。Android 源码、资源、构建配置、签名和插件协议均未修改，没有生成宿主 APK。实际出声仍待验收，见[验证记录](VERIFICATION.md)。安装后无需重新登录或增加新的域名权限。
 
@@ -22,7 +22,7 @@ Windows 没有本次可核对的宿主源码或二进制。插件不据平台名
 1. `Client` 只向当前账号对应的 Music 接口请求所选视频。合并正常的音质查询和宿主预取。用同一次请求的前端版本、签名时间戳和响应接收时刻解释结果。独立处理账号类型、曲目授权和内容类型。会员标记既不能否定游客或免费账号的播放权，也不能放宽验证。
 2. `playerContext`、`ad-slots` 和 `audio` 检查真实拒绝、广告、受保护内容、直播及传输要求。只接受与请求完全一致的视频 ID。区分录音、官方 MV、用户视频和未知类型。[分离独立广告素材](PLAYBACK.md#分开处理广告素材和原曲)时，另需纯音频明确许可和文件签名覆盖校验。媒体服务器仍可拒绝该请求。
 3. `formats` 和 `audio-tags` 同时查看格式及地址上的语言、`acont` 和 DRC 标记。以原声优先，拒绝替代配音及彼此冲突的标签。同一视频的音轨与完整时长相差超过两秒时，该音轨不参与可播放排序。音质只能来自实际选择的音轨。复合文件的 `bitrate`、`averageBitrate` 和总字节数均不能证明音频码率。
-4. `resource` 保存当前响应的解析结果。媒体期限取响应接收时刻加 `expiresInSeconds` 与绝对 `expire` 中较早的一项，预留 60 秒。Android `media` 使用宿主相同的 User-Agent 和独立的匿名 Range 请求。检查内容类型、容器、范围起点、长度及总大小。206 必须覆盖申请区间或提前到达已知文件末尾。该检查没有解码音频。
+4. `resource` 保存当前响应的解析结果。对符合条件的媒体，`delivery` 在交付前处理独立的 `n` 字段，所有受签名保护的字段保持原样。媒体期限取响应接收时刻加 `expiresInSeconds` 与绝对 `expire` 中较早的一项，预留 60 秒。Android `media` 使用宿主相同的 User-Agent 和独立的匿名 Range 请求。检查内容类型、容器、范围起点、长度及总大小。206 必须覆盖申请区间或提前到达已知文件末尾。该检查没有解码音频。
 5. 同一响应和选档只复用完成的检查，最多 10 秒。并发跟随者最多等 400 毫秒。取流检查共用 6.5 秒预算。仅在 200 或 206 的字节或容器无效时，最多再试一种独立编码或同编码的另一档文件标识，随后可检查一个备用 MP4。要求同视频、同语言、同音轨、同档位、同动态范围。不会把另一首歌当作重试结果。
 6. 预读收到 HTTP 410 或等待期间过期，可在交付前移除这份响应、重新向 Music 查询一次，重新验证身份和所有播放条件。要求原视频、内容类型、itag、语言、音轨、DRC、编码、档位、时长和大小一致，避免把换曲或换语言当成续址。401、403、429、权限拒绝和认证挑战不会触发续址。上报只响应宿主的真实 `start` 事件。
 7. 宿主拿到资源后负责播放器、队列和缓存。插件没有正在播放的字节流、系统音频焦点或暂停、切网、拖动回调。已有的预取与跨平台匹配仍由宿主调度，插件不猜测下一首，不会在播放失败后静默替换视频 ID。
@@ -37,7 +37,7 @@ Windows 没有本次可核对的宿主源码或二进制。插件不据平台名
 
 - [Metrolist 14.1.0](https://github.com/MetrolistGroup/Metrolist/tree/411fe605776ef01889297f6ee71e9d78ec2620c0) 的 `PlaybackResource` 分开记录播放上下文、有效期、轨道和传输。`ExoPlaybackPlayer` 接入 Media3，`HttpRangeInputStream` 在每次读和定位时控制字节范围。`SabrInputStream` 还需要持有会话、分段状态、时间位置与本地缓冲。原生传输的生命周期长于一次 JS 调用。
 - [InnerTubeX 0.14.0](https://github.com/MetrolistGroup/innertubex/tree/8d6cfd71e7342a3b6741a382d9fc6edf92a1fdde) 的 `InnerTubeExtractor` 区分消费者能否执行受限范围请求、能否承载分段协议。`FormatSelectors` 区分原声和本地化配音。参考 [YouTube.js](https://github.com/LuanRT/YouTube.js/blob/0868d70cb47d48029cdffa6bc3e2b314c8601676/src/parser/classes/misc/Format.ts) 的音轨标签结构及 [yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/66f1f42f88c01399e4e80b415210c89b40ecd2a3/yt_dlp/extractor/youtube/_video.py#L3549-L3623) 对格式身份和不完整音频的处理。
-- [QuackJS](https://github.com/MetrolistGroup/quackjs/tree/d867d98f9f2562009399cdfecd67e626a086f878) 将播放器解析和每次运算分离。本插件不引入解释器、远程脚本执行或中转服务。配置能更新，已验证的 `s` 布局仍仅覆盖 `6a2b8527 / 20796`，未知布局保持受限。不会改写 `n`、伪造媒体证明或自动跳过广告。普通签名、设备证明及访问许可是不同条件。仅凭 CDN 403 无法定位其中哪一项缺失。
+- [QuackJS](https://github.com/MetrolistGroup/quackjs/tree/d867d98f9f2562009399cdfecd67e626a086f878) 将播放器解析和每次运算分离。本插件不引入解释器、远程脚本执行或中转服务。配置能更新，已验证的 `s` 和 `n` 布局仍仅覆盖 `6a2b8527 / 20796`，未知布局保持受限。不会改写 `n`、伪造媒体证明或自动跳过广告。普通签名、设备证明及访问许可是不同条件。仅凭 CDN 403 无法定位其中哪一项缺失。
 - Android 的 [PluginAudio](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/plugins/PluginAudio.kt#L140-L241) 和 [MediaRequests](https://github.com/FeoEarth/Coda_Android/blob/db4752722bea0efdba065fa7b535809ec73a8c84/app/src/main/java/org/feoearth/coda/MediaRequests.kt#L22-L31) 负责解析描述、核验音轨和重建 GET。只保留固定标识、identity 编码、Range、If-Range。脚本自有 Cookie 和请求头不能转交。`PlaybackResolutionScheduler` 能识别 URL 有效期，`QueuePrefetcher` 决定预加载预算。播放失败重试时可能命中旧描述，正式协议也没有同资源续址回调。
 - 原版 Apple 的 `ScriptAudioSource`、`RemoteAudioSource` 和 `AudioFileStream` 路径支持单文件加载与定位。若扩展分段播放，需要专门的原生资源加载和播放通道，对每个子请求执行权限检查。HLS 还需要处理清单刷新、轨道选择和媒体分片。SABR 需要单独实现传输会话。插件未声明这些能力。
 

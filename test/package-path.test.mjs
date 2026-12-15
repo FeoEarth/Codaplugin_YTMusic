@@ -6,14 +6,15 @@ import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { zipSync } from 'fflate'
 import { summarize, decode } from '../scripts/inspect-export.mjs'
+import { sourceFormat } from '../scripts/playback-proof.mjs'
 import { packageId } from '../scripts/package-id.mjs'
 import { bundle, host, manifest, prefix, reply } from './host.mjs'
 import { skippableAds } from './ad-fixture.mjs'
 import { testEnvelope } from './envelope.mjs'
 import { fixture } from './mp4-fixture.mjs'
 
-const candidate = manifest.version.includes('-g.')
-const build = candidate ? 'G-' + manifest.version.split('.').at(-1) : 'local'
+const candidate = manifest.version.includes('-h.')
+const build = candidate ? 'H-' + manifest.version.split('.').at(-1) : 'local'
 const song = { id: 'abcdefghijk' }
 const allowed = { status: 'OK', audioOnlyPlayability: { audioOnlyPlayabilityRenderer: {
   audioOnlyAvailability: 'FEATURE_AVAILABILITY_ALLOWED'
@@ -82,7 +83,7 @@ test('entry build, ad decision, withheld signatures and branch code are consiste
     const app = run(data, undefined, { platform })
     await assert.rejects(source(app), e => {
       assert.equal(e.details.issue, 923)
-      assert.equal(e.details.code, platform === 'android' && candidate ? -615 : 923)
+      assert.equal(e.details.code, platform === 'android' && candidate ? -673 : 923)
       if (candidate) {
         assert.equal(e.details.build, build)
         assert.ok(e.message.includes(build + ' A1O1M0V1 G1/1'))
@@ -106,7 +107,7 @@ function wrappedTrack({ url, ...track }) {
     '&sp=sig&s=' + encodeURIComponent(wire) }
 }
 
-test('same signed song with paired ad controls stops in F but selects only the original file in G', async () => {
+test('same signed song with paired ad controls stops in F but now selects only the original file', async () => {
   const data = response([wrappedTrack(aac)], [wrappedTrack(mixed)], skippableAds())
   const old = run(data, undefined, { variant: 'legacyF' })
   await assert.rejects(source(old), e => e.details.code === -615 && e.details.structure.cipherHeld === 2)
@@ -191,6 +192,157 @@ test('separate ad route keeps grants, original file binding, DRM and CDN denials
       return true
     })
     assert.equal(blocked.calls.length, 1)
+  }
+})
+
+// Synthetic inputs independently evaluated against player 6a2b8527 with
+// QuackJS 0.1.4. No input was copied from a server response.
+const mediaVectors = [
+  ['ABCDEFGHIJKLMNOPQ', 'RsxKDsng5Mf67'],
+  ['abcdefghijklmnopqr', 'f6FCi5s67ARMHK'],
+  ['0123456789_-abcDEF', 'qTf4_rZDxPuzAt'],
+  ['ABCDEFGHIJKLMNOPQRS', '5vvn57TJ4C56f9P'],
+  ['ABCDEFGHIJKLMNOPQRST', 's9n2vZ86AnsU-65h']
+]
+
+test('H normalizes a single unsigned Music n parameter before returning the descriptor', async () => {
+  for (const [input, expected] of mediaVectors) {
+    const query = '&c=WEB_REMIX&opaque=x%2By%3D&n=' + input + '&lsig=private&lsparams=opaque'
+    const track = { ...aac, url: aac.url.replace('&sig=', query + '&sig=') }
+    for (const raw of [track, wrappedTrack(track)]) {
+      const data = response([raw], [], skippableAds())
+      const app = run(data, () => prefix())
+      const result = await source(app)
+      const url = track.url.replace('&n=' + input, '&n=' + expected)
+      const signed = raw.url ? url : url.slice(0, url.lastIndexOf('&sig=')) + '&sig=' + encodeURIComponent(testEnvelope(33, 32).signature)
+      assert.ok(result.url.startsWith(signed + '&cver='))
+      assert.equal(app.calls[1].url, result.url)
+      assert.equal((await source(app)).url, result.url)
+      assert.equal(app.calls.length, 2)
+      assert.equal(JSON.parse(paths(app).find(row => row[2] === 'range')[6]).normalizedN, true)
+      assert.equal(sourceFormat(data, song.id, result.url), raw)
+      assert.equal(sourceFormat(data, song.id, result.url.replace('&n=' + expected, '&n=unrelated')), undefined)
+      assert.equal(sourceFormat(data, song.id, result.url.replace('x%2By%3D', 'x%2by%3d')), undefined)
+      assert.ok(!JSON.stringify(app.logs).includes(expected))
+      clean(app.logs)
+    }
+  }
+})
+
+test('G and H process the same file without replay after 403, only H resolves the n component', async () => {
+  const track = { ...aac, url: aac.url + '&c=WEB_REMIX&n=abcdefghijklmnopqr' }
+  const data = response([track], [mixed], skippableAds())
+  for (const variant of ['legacyG', 'web']) {
+    const app = run(data, () => reply({}, 403), { variant })
+    const current = variant === 'web'
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(source(app), e => {
+        assert.equal(e.details.issue, 937)
+        if (!current || candidate) {
+          assert.equal(e.details.code, current ? -511 : -811)
+          const summary = decode(e.details.code)
+          assert.equal(!!summary.normalizedN, current)
+          assert.equal(summary.separateAd, true)
+          assert.equal(summary.format, 'aac')
+        }
+        clean([e.message, e.details])
+        return true
+      })
+    }
+    assert.equal(app.calls.length, 2)
+    assert.equal(new URL(app.calls[1].url).searchParams.get('n'), current ? 'f6FCi5s67ARMHK' : 'abcdefghijklmnopqr')
+    clean(app.logs)
+  }
+})
+
+test('n stays opaque outside a verified layout and cannot be changed inside either signed set', async () => {
+  const normal = aac.url + '&c=WEB_REMIX&n=abcdefghijklmnopqr'
+  for (const [url, extra] of [
+    [normal + '&lsparams=n%2Csource'],
+    [normal.replace('sparams=id', 'sparams=n%2Cid')],
+    [normal.replace('WEB_REMIX', 'WEB')],
+    [normal.replace('sparams=id,', 'sparams=')],
+    [normal.replace('abcdefghijklmnopqr', 'f6FCi5s67ARMHK')],
+    [normal, { playerConfig: { signatureTimestamp: 20797 } }],
+    [normal, { playerConfig: { playerId: 'abcdef01' } }],
+    [normal.replace('n=abcdefghijklmnopqr', 'extra=%3Fn=abcdefghijklmnopqr')],
+    [normal.replace('n=abcdefghijklmnopqr', 'n=abcdefghijklmnopqr%3D')]
+  ]) {
+    const app = run(response([{ ...aac, url }], [], extra), () => prefix())
+    const result = await source(app)
+    assert.ok(result.url === url || result.url.startsWith(url + '&cver='))
+    assert.equal(app.calls[1].url, result.url)
+  }
+  for (const dup of ['&n=extra', '&%6e=extra']) {
+    const app = run(response([{ ...aac, url: normal + dup }], []))
+    await assert.rejects(source(app), e => e.details.issue === 928)
+    assert.equal(app.calls.length, 1)
+  }
+})
+
+test('MP4 fallback validates the normalized file and refuses a normalized protocol endpoint', { skip }, async () => {
+  const bytes = fixture('audio')
+  const input = { ...mp4, url: mp4.url + '&c=WEB_REMIX&n=abcdefghijklmnopqr' }
+  const ads = skippableAds()
+  const app = run(response([aac], [input], ads), c => c.url === aac.url ?
+    reply(new Uint8Array(4096), 206, { 'Content-Range': 'bytes 0-4095/50000' }) : part(bytes, c))
+  const selected = await source(app)
+  assert.equal(selected.format, 'm4a')
+  assert.equal(selected.url, app.calls.at(-1).url)
+  assert.equal(new URL(selected.url).searchParams.get('n'), 'f6FCi5s67ARMHK')
+  assert.equal(selected.bitrate, undefined)
+  assert.equal(app.calls.length, 3)
+  const altered = response([], [input], ads)
+  altered.streamingData.serverAbrStreamingUrl = input.url.replace('abcdefghijklmnopqr', 'f6FCi5s67ARMHK')
+  const restricted = run(altered)
+  await assert.rejects(source(restricted), e => e.details.issue === 924)
+  assert.equal(restricted.calls.length, 1)
+  clean(app.logs)
+})
+
+test('paired slot metadata and proto decimal times do not hide an otherwise valid signed song', async () => {
+  const ads = skippableAds()
+  const layout = ads.adSlots[0].adSlotRenderer.fulfillmentContent.fulfilledLayout
+  layout.playerBytesAdLayoutRenderer.renderingContent.instreamVideoAdRenderer.skipOffsetMilliseconds = '5000'
+  layout.trackingParams = 'private'
+  ads.adSlots[1].adSlotRenderer.fulfillmentContent.adSlotLoggingData = 'private'
+  ads.adPlacements[0].adPlacementRenderer.renderer.adBreakServiceRenderer.trackingParams = 'private'
+  const app = run(response([wrappedTrack(aac)], [], ads), () => prefix())
+  assert.equal((await source(app)).format, 'm4a')
+  assert.equal(app.calls.length, 2)
+  assert.equal(Object.keys(app.calls[1].headers).join(','), 'Range')
+  clean(app.logs)
+})
+
+test('H export separates layout, preview, timing and identity evidence without exposing the slot', async () => {
+  for (const [hold, invalidate] of [
+    ['placement', d => { d.adBreaks = [{}] }],
+    ['layout', (d, clip, buttons) => { buttons.unknownRenderer = {} }],
+    ['no-skip', (d, clip, buttons) => { delete buttons.skipAdRenderer }],
+    ['timing', (d, clip) => { clip.skipOffsetMilliseconds = '5e3' }],
+    ['identity', (d, clip) => { clip.externalVideoId = song.id }],
+    ['pairing', d => { d.adSlots[1].adSlotRenderer.adSlotMetadata.triggeringSourceLayoutId = 'private' }]
+  ]) {
+    const ads = skippableAds()
+    const [video, control] = ads.adSlots.map(s => s.adSlotRenderer.fulfillmentContent.fulfilledLayout)
+    invalidate(ads, video.playerBytesAdLayoutRenderer.renderingContent.instreamVideoAdRenderer,
+      control.inPlayerAdLayoutRenderer.renderingContent.instreamAdPlayerOverlayRenderer.skipOrPreviewRenderer)
+    for (const file of [wrappedTrack(aac), aac]) {
+      const app = run(response([file], [], ads))
+      await assert.rejects(source(app), e => {
+        const s = e.details.structure
+        assert.equal(e.details.issue, file.url ? 920 : 923)
+        assert.equal(s.normalizedFiles, 0)
+        assert.equal(s.candidates, 0)
+        if (candidate) {
+          assert.equal(decode(e.details.code).hold, hold)
+          assert.equal(decode(e.details.code).issue, e.details.issue)
+        }
+        clean([app.logs, e.details])
+        return true
+      })
+      assert.equal(app.calls.length, 1)
+    }
   }
 })
 

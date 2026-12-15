@@ -81,6 +81,7 @@ export function audio(data: Raw, android: boolean, id: string, signatureTimestam
     cipherHeld: entries.filter(e => !e.permitted && e.delivery === Issue.Cipher).length,
     cipherUnresolved: entries.filter(e => e.permitted && e.delivery === Issue.Cipher).length,
     direct: delivery.filter(d => typeof d !== 'number').length, cipher: delivery.filter(d => d === Issue.Cipher).length,
+    normalizedFiles: delivery.filter(d => typeof d !== 'number' && d.context?.normalizedN).length,
     unpacked: delivery.filter(d => typeof d !== 'number' && d.unpacked).length,
     invalidEnvelope: delivery.filter(d => d === Issue.InvalidEnvelope).length,
     signedAudio: delivery.filter(d => typeof d !== 'number' && d.signedAudio).length,

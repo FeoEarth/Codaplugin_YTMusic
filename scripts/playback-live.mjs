@@ -1,5 +1,6 @@
 // Real, anonymous Music search -> packaged plugin -> CDN Range -> PCM.
 // No fixtures, account state, media files, redirects or signed URLs in argv.
+import { normalizeMediaN } from '../src/media-n.ts'
 import { execFile, spawnSync } from 'node:child_process'
 import { host, reply, manifest } from '../test/host.mjs'
 import { guest } from './guest.mjs'
@@ -149,8 +150,11 @@ try {
       const permitted = options.filter(o => !o.restriction)
       if (!permitted.some(o => o.quality === track.quality) || original !== sourceFormat(player, selected, track.url)) throw Error()
       const form = new URLSearchParams(original.signatureCipher || original.signature_cipher || original.cipher || '')
-      const restored = form.has('s') && track.url.startsWith(form.get('url') + '&' + (form.get('sp') || 'signature') + '=')
-      console.log('  eligible tiers', permitted.length, 'format', track.format, 'resolution ms', Date.now() - start, 'unpacked', restored)
+      const base = form.get('url') || original.url
+      const normalized = !track.url.startsWith(base)
+      const restored = form.has('s') && track.url.startsWith((normalized ? normalizeMediaN(base) : base) +
+        '&' + (form.get('sp') || 'signature') + '=')
+      console.log('  eligible tiers', permitted.length, 'format', track.format, 'resolution ms', Date.now() - start, 'unpacked', restored, 'normalized n', normalized)
       // Never replace a selected descriptor after a read or decode failure.
       let pcm
       try { pcm = await check(track, song) } catch (e) {
@@ -171,7 +175,7 @@ try {
       const s = e.details?.structure
       console.log('  limited', Number(e.details?.issue || e.details?.code) || 0, 'export', Number(e.details?.code) || 0)
       if (s) console.log('  AAC/Opus/MP4/mixed', s.aac, s.opus, s.mp4, s.muxed,
-        'in-stream/breaks', s.instream, s.breaks, 'separate audio', s.separateAd === true,
+        'in-stream/breaks', s.instream, s.breaks, 'separate audio', s.separateAd === true, 'normalized n', !!s.normalizedN,
         'signatures held/unresolved/unpacked', s.cipherHeld, s.cipherUnresolved, s.unpacked)
       if (e.code === 'verification-required') {
         console.log('  verification notice', app.logs.some(row => row[0].startsWith('[913]')))
