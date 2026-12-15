@@ -2,7 +2,9 @@
 
 独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选 J**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
 
-**原生播放尚未通过真机验收。** 候选 J 让 Android 宿主首先读取索引和签名关联信息完整的独立 AAC。插件和宿主因此少一次重复的首段请求。其他独立音频沿用 I 的受控预读和媒体重定向检查。备用 MP4 需经音轨表确认只有一条 AAC 且没有视频轨。必须由播放器处理广告、许可或分段传输的内容仍受限制。[原生播放和宿主范围](NATIVE_PLAYBACK.md) · [验证记录](VERIFICATION.md)
+**Android 原生播放验收失败。** 最近一次更新后 4 次取流全部失败，其中 3 次停在广告条件检查，1 次在插件交付后失败。没有已验证能解决这些问题的安装包。已在可查宿主读取器上[复现文件头回读失败](docs/ANDROID_READER.md)，真机的具体失败步骤仍未确认。
+
+候选 J 让 Android 宿主首先读取索引和签名关联信息完整的独立 AAC。插件和宿主因此少一次重复的首段请求。其他独立音频沿用 I 的受控预读和媒体重定向检查。备用 MP4 需经音轨表确认只有一条 AAC 且没有视频轨。必须由播放器处理广告、许可或分段传输的内容仍受限制。[原生播放和宿主范围](NATIVE_PLAYBACK.md) · [验证记录](VERIFICATION.md)
 
 **登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在回到 YouTube Music 后点「完成」。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
 
@@ -10,7 +12,7 @@
 
 **Android 安装候选 J**　可用本地文件覆盖安装。打开插件「权限管理」→「高级网络设置」→「网络权限」，检查 `*.googlevideo.com`，未授权时单独开启并「保存更改」。原有登录和播放授权保持不变，无需开启「所有公网域名」。`936` 表示此项读取被宿主拦截。`937` 表示服务器拒绝媒体请求，扩大域名权限无法解决。
 
-**复测 `206` 后无声**　保持原来的登录状态，选中 YouTube Music 音源再播放。J 走原生 AAC 时，插件成功记录可能只有播放查询，媒体请求由宿主发起。如果出现 `lx.verify.fail`，查看同一时间的[网络诊断与播放器错误](DIAGNOSTICS.md#宿主核验失败)。无需退出账号。
+**核对原生读取**　J 走原生 AAC 时，插件成功记录可能只有播放查询，媒体请求由宿主发起。如果出现 `lx.verify.fail`，查看同一时间的[网络诊断与播放器错误](DIAGNOSTICS.md#宿主核验失败)。无需退出账号。
 
 **播放公开视频**　在 YouTube Music 的歌曲搜索中输入 `video: 关键词`，或粘贴 YouTube Music、YouTube 的 `watch` 链接或 `youtu.be` 分享链接。直接选择对应版本。一般歌曲搜索保留原有排序。
 
@@ -24,7 +26,7 @@
 
 ## 安装与更新
 
-- [下载真机候选 J · 55ea89383498](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/4970be0efae52c93e209132476e45a39f791b9d7/candidates/1.2.7-J-55ea89383498/youtube-music-1.2.7-J-55ea89383498.codaplugin) · [三个 SHA-256](candidates/1.2.7-J-55ea89383498/receipt.json) · [压缩包校验](candidates/1.2.7-J-55ea89383498/SHA256SUMS) · [源码提交](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/55ea89383498bb202611a997738e4a668ca93e8a)。Android 插件详情中的安装摘要应以 `1e25f9242c40` 开头。仓库根目录保留 D 的历史文件，不要从那里安装或订阅本分支。
+- [存档 · 未通过验收的 J · 55ea89383498](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/4970be0efae52c93e209132476e45a39f791b9d7/candidates/1.2.7-J-55ea89383498/youtube-music-1.2.7-J-55ea89383498.codaplugin) · [三个 SHA-256](candidates/1.2.7-J-55ea89383498/receipt.json) · [压缩包校验](candidates/1.2.7-J-55ea89383498/SHA256SUMS) · [源码提交](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/55ea89383498bb202611a997738e4a668ca93e8a)。Android 插件详情中的安装摘要应以 `1e25f9242c40` 开头。仓库根目录保留 D 的历史文件，不要从那里安装或订阅本分支。
 - [下载稳定版 1.2.6](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
@@ -101,7 +103,7 @@ node --test test/package-path.test.mjs test/playback-proof.test.mjs test/native-
 
 `npm run live:playback -- --full` 从构建包开始，使用匿名搜索、真实媒体 Range 和 FFmpeg 检查两次未缓存定位、整曲读取和完整 PCM。使用 `YTM_PLATFORM=ios` 或 `macos` 测试 Apple 选档。设置 `YTM_VIDEO_ID` 可指定一个公开 ID。追加 `--play` 只测试本机 ffplay。省略 `--full` 只做短样本检查。退出码 2 表示没有取得所要求的证据。上述命令都不能验证 Coda 真机出声。[复核方法](PLAYBACK.md#复核方法)
 
-另可运行 `CODA_ANDROID_ROOT=/path/to/Coda_Android node scripts/check-android-reader.mjs`，对比 I 与当前包的[首段请求和 Kotlin 范围读取](NATIVE_PLAYBACK.md#本地复现)。[离线 EJS 对照](docs/PLAYER_REFERENCE.md)使用隔离的 QuickJS 计算已知播放器版本的参考结果。两者均为开发机测试，不会进入插件。
+可用[Android 16 格式探测对照](docs/ANDROID_READER.md)检查补读后能否回到文件头。另可运行 `CODA_ANDROID_ROOT=/path/to/Coda_Android node scripts/check-android-reader.mjs`，对比 I 与当前包的[首段请求和 Kotlin 范围读取](NATIVE_PLAYBACK.md#本地复现)。[离线 EJS 对照](docs/PLAYER_REFERENCE.md)使用隔离的 QuickJS 计算已知播放器版本的参考结果。两者均为开发机测试，不会进入插件。
 
 真实 JS 桥接协议测试需要两个宿主的只读源码路径、JavaScriptCore 的 jsc 命令和支持 Uint8Array.fromBase64 的 QuickJS。脚本仅读取宿主预加载代码，模拟原生网络、加密、计时和登录回调。兼容测试不修改或编译宿主。
 

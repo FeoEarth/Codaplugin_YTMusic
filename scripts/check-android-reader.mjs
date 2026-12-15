@@ -13,6 +13,8 @@ import { host, manifest, reply } from '../test/host.mjs'
 import { durationMatches } from '../src/indexed-audio.ts'
 import { sourceFormat } from './playback-proof.mjs'
 
+const sniff = process.argv.includes('--sniff')
+if (sniff) assert.ok(process.env.AOSP_SNIFF_DIR, 'See docs/ANDROID_READER.md for the four pinned AOSP files')
 const android = process.env.CODA_ANDROID_ROOT
 assert.ok(android, 'Set CODA_ANDROID_ROOT to a trusted, read-only Coda_Android checkout')
 mkdirSync('dist', { recursive: true })
@@ -25,7 +27,8 @@ function compileReader() {
   assert.ok(duration, 'Expected the standalone PlaybackDuration declaration')
   const predicate = dir + '/Duration.kt'
   writeFileSync(predicate, 'package org.feoearth.coda\nimport kotlin.math.abs\n' + duration[0])
-  const args = [base + '/BoundedAudioRangeReader.kt', predicate, 'scripts/android-reader/ReaderCheck.kt', '-d', dir + '/probe.jar']
+  const args = [base + '/BoundedAudioRangeReader.kt', predicate, 'scripts/android-reader/ReaderCheck.kt',
+    ...(sniff ? ['scripts/android-reader/SniffCheck.kt'] : []), '-d', dir + '/probe.jar']
   const lib = process.env.KOTLIN_LIB
   if (!lib) {
     execFileSync('kotlinc', ['-include-runtime', ...args], { timeout: 90000 })
@@ -131,5 +134,9 @@ try {
   console.log('Synthetic AAC only. Duplicate rejection is injected. No Android MediaExtractor, device or YouTube playback.')
   for (const variant of ['legacyI', 'web']) {
     for (const denied of [false, true]) await replay(classpath, fixture, variant, denied)
+  }
+  if (sniff) {
+    const { checkSniffers } = await import('./android-reader/sniff.mjs')
+    checkSniffers(dir, classpath, path)
   }
 } finally { rmSync(dir, { recursive: true, force: true }) }
