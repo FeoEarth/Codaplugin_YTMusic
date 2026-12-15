@@ -1,20 +1,22 @@
 # YouTube Music for Coda
 
-独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选 I**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
+独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选 J**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
 
-**原生播放尚未通过真机验收。** 候选 I 修复了媒体请求遇到 HTTP 302 就中止的问题。它只跟随已核对原文件和音轨的 HTTPS 媒体重定向，交付最后通过检查的地址。同档优先选择有大小及时长信息的独立 AAC，保留 Opus。插件沿用 H 的媒体签名与 `n` 处理，会略过与跳过控件一一对应的独立广告素材。只有服务明确允许纯音频且原视频文件的签名覆盖身份、格式和有效期，才继续这条路径。服务明确允许纯音频时，会检查备用 MP4 的真实音轨表。仅确认单条 AAC 且没有视频轨才交给宿主。复合音视频、必须处理广告的内容、HLS 和 SABR 仍无法在现有播放器里交付。[原生播放和宿主范围](NATIVE_PLAYBACK.md) · [验证记录](VERIFICATION.md)
+**原生播放尚未通过真机验收。** 候选 J 让 Android 宿主首先读取索引和签名关联信息完整的独立 AAC。插件和宿主因此少一次重复的首段请求。其他独立音频沿用 I 的受控预读和媒体重定向检查。备用 MP4 需经音轨表确认只有一条 AAC 且没有视频轨。必须由播放器处理广告、许可或分段传输的内容仍受限制。[原生播放和宿主范围](NATIVE_PLAYBACK.md) · [验证记录](VERIFICATION.md)
 
 **登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在回到 YouTube Music 后点「完成」。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
 
 **Android 升级后登录报 `744`**　点「前往权限管理」→ 展开「高级网络设置」→ 在「网络权限」中单独开启 `www.youtube.com` → 点页顶「保存更改」→ 重新网页登录。保留原有域名授权，无需全部允许或重新安装。若已开启仍报错，请[检查对应的 HTTPS 地址授权](LOGIN.md#android-登录报-744)。
 
-**Android 安装候选 I**　可用本地文件覆盖安装。打开插件「权限管理」→「高级网络设置」→「网络权限」，检查 `*.googlevideo.com`，未授权时单独开启并「保存更改」。原有登录和播放授权保持不变，无需开启「所有公网域名」。`936` 表示此项读取被宿主拦截。`937` 表示服务器拒绝媒体请求，扩大域名权限无法解决。
+**Android 安装候选 J**　可用本地文件覆盖安装。打开插件「权限管理」→「高级网络设置」→「网络权限」，检查 `*.googlevideo.com`，未授权时单独开启并「保存更改」。原有登录和播放授权保持不变，无需开启「所有公网域名」。`936` 表示此项读取被宿主拦截。`937` 表示服务器拒绝媒体请求，扩大域名权限无法解决。
+
+**复测 `206` 后无声**　保持原来的登录状态，选中 YouTube Music 音源再播放。J 走原生 AAC 时，插件成功记录可能只有播放查询，媒体请求由宿主发起。如果出现 `lx.verify.fail`，查看同一时间的[网络诊断与播放器错误](DIAGNOSTICS.md#宿主核验失败)。无需退出账号。
 
 **播放公开视频**　在 YouTube Music 的歌曲搜索中输入 `video: 关键词`，或粘贴 YouTube Music、YouTube 的 `watch` 链接或 `youtu.be` 分享链接。直接选择对应版本。一般歌曲搜索保留原有排序。
 
 **遇到 `913`**　YouTube 明确要求人机、年龄或内容验证。支持在取流时打开验证窗口的 Android 宿主可以显示对应的官方页面。完成后按「已完成验证，重新检查」。插件只用原会话重查一次。网页独立登录不会替换插件账号。宿主若拒绝打开，可在 Coda 的 YouTube Music 账号页重新网页登录，或用官方播放器。验证结果未必能跨会话生效。
 
-**播放受限时**　请保留提示开头的编号、`I-` 构建号和路径摘要。路径中单独的 `S` 表示已分离广告素材，`N` 表示已处理选中文件的 `n`。`D` 后面的数字表示跟随的媒体重定向次数。`948` 表示目标无法核实、发生循环或超过三跳。`922` 表示签名仍未解决。`923` 表示遇到广告流程且候选有待处理的签名，此时尚未尝试还原。`937` 表示媒体请求被拒绝。出现 403 时请保留提示开头和本次取流业务码，无法仅凭这一个状态确认平台拒绝的原因。播放失败不会自动换视频、打开外部播放器或要求在搜索框输入指令。[播放说明](PLAYBACK.md) · [诊断表](DIAGNOSTICS.md#播放与音质)
+**播放受限时**　请保留提示开头的编号、`J-` 构建号和路径摘要。路径中单独的 `S` 表示已分离广告素材，`N` 表示已处理选中文件的 `n`。`D` 后面的数字表示跟随的媒体重定向次数。`948` 表示目标无法核实、发生循环或超过三跳。`922` 表示签名仍未解决。`923` 表示遇到广告流程且候选有待处理的签名，此时尚未尝试还原。`937` 表示媒体请求被拒绝。出现 403 时请保留提示开头和本次取流业务码，无法仅凭这一个状态确认平台拒绝的原因。播放失败不会自动换视频、打开外部播放器或要求在搜索框输入指令。[播放说明](PLAYBACK.md) · [诊断表](DIAGNOSTICS.md#播放与音质)
 
 **解析网站与播放器**　[对照 cobalt、Piped 和 Invidious](PLAYBACK.md#解析网站的交付方式)。插件不会向公共解析服务提交歌曲、账号或媒体地址。
 
@@ -22,7 +24,7 @@
 
 ## 安装与更新
 
-- [下载真机候选 I · cccd8dc6380a](candidates/1.2.7-I-cccd8dc6380a/youtube-music-1.2.7-I-cccd8dc6380a.codaplugin) · [三个 SHA-256](candidates/1.2.7-I-cccd8dc6380a/receipt.json) · [压缩包校验](candidates/1.2.7-I-cccd8dc6380a/SHA256SUMS) · [源码提交](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/cccd8dc6380a80707215d4596a622f945450f929)。Android 插件详情中的安装摘要应以 `0d5384f47e02` 开头。仓库根目录保留 D 的历史文件，不要从那里安装或订阅本分支。
+- [下载真机候选 J · 55ea89383498](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/4970be0efae52c93e209132476e45a39f791b9d7/candidates/1.2.7-J-55ea89383498/youtube-music-1.2.7-J-55ea89383498.codaplugin) · [三个 SHA-256](candidates/1.2.7-J-55ea89383498/receipt.json) · [压缩包校验](candidates/1.2.7-J-55ea89383498/SHA256SUMS) · [源码提交](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/55ea89383498bb202611a997738e4a668ca93e8a)。Android 插件详情中的安装摘要应以 `1e25f9242c40` 开头。仓库根目录保留 D 的历史文件，不要从那里安装或订阅本分支。
 - [下载稳定版 1.2.6](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
@@ -60,10 +62,10 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 | `www.youtube.com` | 仅供已确认适用于 YouTube 父域的会话查询 `account/accounts_list`。按此域单独签名，禁止重定向 |
 | `youtube.com` | Android 隔离网页向插件交付 YouTube 父域 Cookie 时需要精确授权 |
 | `oauth2.googleapis.com` | 仅用于刷新和撤销 1.1.0 保存的 macOS OAuth 授权 |
-| `*.googlevideo.com` | 只读取已选中音轨的 HTTPS `/videoplayback` 地址，首段 4 KiB，必要时补读 MP4 初始化区至 128 KiB。每次检查域名授权，不携带账号凭据 |
+| `*.googlevideo.com` | 宿主加载选中的 HTTPS `/videoplayback` 文件。需要插件预读时取首段 4 KiB，必要时补读 MP4 初始化区至 128 KiB。每次检查域名授权，不携带账号凭据 |
 | `s.youtube.com` | 平台返回的播放记录路径，禁用 Cookie 和授权头 |
 
-完整音频和图片由宿主加载。Android 交付前检查同一媒体地址的起始字节、容器和长度。缺少文件大小时可从有效的 `Content-Range` 读取总长度。先核对原声或默认音轨，格式回退再次核对音轨 ID、语言、音轨类型、动态范围和档位。检查通过不保证能解码或拖动。Apple 端仅交付经过地址与授权检查的 AAC。可读取 `signatureCipher`、`signature_cipher` 或 `cipher` 内已完成的签名。对于与内置播放器版本匹配的 `s` 封装，插件只在播放状态、视频、音轨、广告、许可证和签名覆盖字段检查通过后尝试本地还原。遇到未知布局仍会拒绝交付。插件不执行远程脚本。[分离广告素材](PLAYBACK.md#分开处理广告素材和原曲)时不会模拟观看、点击或广告完成。Apple 和 Android 都会对需要确认的备用 MP4 进行匿名、限量的结构检查。
+完整音频和图片由宿主加载。Android 首读路径直接交付核对过身份、时长、大小和索引的独立 AAC。其余音轨在交付前由插件检查起始字节、容器和长度。缺少文件大小时可从有效的 `Content-Range` 读取总长度。先核对原声或默认音轨，格式回退再次核对音轨 ID、语言、音轨类型、动态范围、人声增强和档位。检查通过不保证能解码或拖动。Apple 端仅交付经过地址与授权检查的 AAC。可读取 `signatureCipher`、`signature_cipher` 或 `cipher` 内已完成的签名。对于与内置播放器版本匹配的 `s` 封装，插件只在播放状态、视频、音轨、广告、许可证和签名覆盖字段检查通过后尝试本地还原。遇到未知布局仍会拒绝交付。插件不执行远程脚本。[分离广告素材](PLAYBACK.md#分开处理广告素材和原曲)时不会模拟观看、点击或广告完成。Apple 和 Android 都会对需要确认的备用 MP4 进行匿名、限量的结构检查。
 
 ### 跨平台迁移与音源优选
 
@@ -90,14 +92,16 @@ npm ci
 npm test
 npm run build:candidate
 (cd dist/candidate && sha256sum --check SHA256SUMS)
-export YTM_PACKAGE="$(find dist/candidate -name "*-I-$(git rev-parse --short=12 HEAD).codaplugin" -print -quit)"
+export YTM_PACKAGE="$(find dist/candidate -name "*-J-$(git rev-parse --short=12 HEAD).codaplugin" -print -quit)"
 node scripts/package-id.mjs "$YTM_PACKAGE"
-node --test test/package-path.test.mjs test/playback-proof.test.mjs
+node --test test/package-path.test.mjs test/playback-proof.test.mjs test/native-delivery.test.mjs
 ```
 
 只读联网检查需要 curl。`npm run live` 检查游客功能，可用 `YTM_LANG=zh-Hans` 或 `YTM_LANG=zh-Hant` 切换语言。`npm run probe-auth` 检查公开授权元数据与匿名接口行为。两个命令均不使用真实账号。
 
 `npm run live:playback -- --full` 从构建包开始，使用匿名搜索、真实媒体 Range 和 FFmpeg 检查两次未缓存定位、整曲读取和完整 PCM。使用 `YTM_PLATFORM=ios` 或 `macos` 测试 Apple 选档。设置 `YTM_VIDEO_ID` 可指定一个公开 ID。追加 `--play` 只测试本机 ffplay。省略 `--full` 只做短样本检查。退出码 2 表示没有取得所要求的证据。上述命令都不能验证 Coda 真机出声。[复核方法](PLAYBACK.md#复核方法)
+
+另可运行 `CODA_ANDROID_ROOT=/path/to/Coda_Android node scripts/check-android-reader.mjs`，对比 I 与当前包的[首段请求和 Kotlin 范围读取](NATIVE_PLAYBACK.md#本地复现)。[离线 EJS 对照](docs/PLAYER_REFERENCE.md)使用隔离的 QuickJS 计算已知播放器版本的参考结果。两者均为开发机测试，不会进入插件。
 
 真实 JS 桥接协议测试需要两个宿主的只读源码路径、JavaScriptCore 的 jsc 命令和支持 Uint8Array.fromBase64 的 QuickJS。脚本仅读取宿主预加载代码，模拟原生网络、加密、计时和登录回调。兼容测试不修改或编译宿主。
 
@@ -112,7 +116,7 @@ JSC=/path/to/jsc QJS=/path/to/qjs npm run engines
 - `src/discovery.ts` 按需读取首页和歌单预览。`src/explore.ts` 根据服务端目录查找分类入口，保留原始 `browseId` 和 `params`，将不同格式的翻页游标映射到宿主的偏移量。启动时的默认推荐入口可直接复用首页。
 - `src/items.ts`、`src/pages.ts` 与 `src/tree.ts` 解析已知结构。完整读取遇到循环游标、超过 50 页或宿主超时会失败，避免把截断结果用于迁移。取消依赖宿主停止调用和插件会话失效检查。SDK 没有 AbortSignal。
 - `src/library-page.ts` 读取收藏专辑与关注歌手，处理选中标签页、空库提示、网格、列表及两种翻页游标。返回登录提示、错误或不明结构时拒绝将结果当作空库。
-- `src/player-config.ts` 绑定请求与响应使用的版本，`src/player-context.ts` 和 `src/ad-slots.ts` 判断直播、广告配对及播放条件，`src/formats.ts`、`src/audio-tags.ts` 和 `src/audio.ts` 解析音轨、格式和音质。`src/delivery.ts`、`src/envelope.ts`、`src/media-signature.ts` 和 `src/media-n.ts` 处理地址与签名。`src/resource.ts` 匹配资源和续址身份，`src/media.ts` 验证 Android 的媒体首段。`src/playback.ts` 管理授权与上报，`src/web-verify.ts` 处理网页验证，`src/mp4.ts` 检查音轨表，`src/playback-trace.ts` 生成脱敏路径记录。
+- `src/player-config.ts` 绑定请求与响应使用的版本，`src/player-context.ts` 和 `src/ad-slots.ts` 判断直播、广告配对及播放条件，`src/formats.ts`、`src/audio-tags.ts` 和 `src/audio.ts` 解析音轨、格式和音质。`src/delivery.ts`、`src/envelope.ts`、`src/media-signature.ts` 和 `src/media-n.ts` 处理地址与签名。`src/resource.ts` 匹配资源和续址身份，`src/indexed-audio.ts` 核对音频索引和时长，`src/media.ts` 决定由宿主首读或进行有限预检。`src/playback.ts` 管理授权与上报，`src/web-verify.ts` 处理网页验证，`src/mp4.ts` 检查音轨表，`src/playback-trace.ts` 生成脱敏路径记录。
 - `src/index.ts` 绑定直接网页登录入口，`src/plugin.ts` 同步注册能力。其余模块按搜索、目录、发现、账号库、播放、歌词及评论分工。
 - [测试与限制](VERIFICATION.md)记录本版证据和未覆盖范围。接口属于非公开的 InnerTube，可能随时改变。
 
