@@ -2,6 +2,32 @@
 
 **尚未通过 Coda 原生播放验收。** 以下记录来自 2026-12-14 至 15 日（UTC）的独立插件测试。正式版仍为 1.2.6，未发布新标签、Release 或订阅更新。没有构建或推送 Android 宿主，也没有运行 GitHub Actions。
 
+## 候选 F 的可复现验证
+
+[手动下载 youtube-music-1.2.7-F-c00d5be7fb1d.codaplugin](candidates/1.2.7-F-c00d5be7fb1d/youtube-music-1.2.7-F-c00d5be7fb1d.codaplugin) · [构建记录](candidates/1.2.7-F-c00d5be7fb1d/receipt.json) · [源码](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/c00d5be7fb1d3cfdb148ae515dc21af63a594838)
+
+| 核对项 | 值 |
+| --- | --- |
+| 版本 | `1.2.7-f.c00d5be7fb1d`，ID 仍为 `youtube-music` |
+| ZIP SHA-256 | `b9c368355087e9b45f3ff57d8ed27f7224019af4d723da05c709ce056c07d3d3` |
+| Android 插件详情 SHA-256 | `f2163d21bc1e32a276d6005f12642b719eb278ab9d4a2e7a511fc55355069703` |
+| `index.js` SHA-256 | `82a91b4a222cbbad0b019c653b9703a52c094a35a5eff435cd6f7608ff787ff3`，162102 字节 |
+
+环境为 2026-12-15 UTC，Node.js 24.22.3。按源码提交安装锁定依赖并执行 `npm test`，163 项通过，跳过 0 项。使用 `npm run build:candidate` 构建并在另一个干净检出目录切换到 `Pacific/Honolulu` 重建，三个文件逐字节一致。另用 Python 标准库独立复算三项摘要，核对 `plugin.json.main`、完整源码提交和压缩包内容。入口不含旧指令和外部播放器调用。原版 SDK 声明逐字节一致。
+
+通过 `YTM_PACKAGE` 指向带短提交号的成品，实际解包并调用 `module.exports.activate`，运行 15 项入口与验证器测试。使用 Android `db4752722bea` 预加载脚本与 QuickJS，Apple `1e8deb626ff2` 预加载脚本与 JavaScriptCore，各检查 15 组能力和 52 个方法。网页候选和常规会话导入构建共 6 组通过。双引擎中的原生回调及网络是测试替身，未修改或编译宿主。
+
+| 场景 | 实际结果 | 不能据此确认的内容 |
+| --- | --- | --- |
+| 离线媒体 | 成品选出的本地 60 秒 AAC、Opus 合成文件经 FFmpeg 完整解码，70% 和 30% 两次独立打开、定位并核对 PCM。真实混合容器在插件处被阻止。验证器单独解码混合文件属于对照实验 | YouTube 媒体与设备音频输出 |
+| 游客公开接口 | 英文 33 次、简中 31 次、繁中 32 次请求。三组 `npm run live` 均报告 0 个非预期失败，音源查询 6 次均为受限 `923` | 受限音源无一通过实播 |
+| 游客，Android 选档 | `--full --play` 实测 2 个匹配 ID。一个受广告流程限制，导出 `-627`。另一个选中 Opus，CDN 首段请求在代理 CONNECT 被 403 拒绝，媒体 HTTP 未建立，导出 `-722` | 0 个有效 Range，无解码和输出。测试退出码 2 |
+| 游客，iOS 选档 | 4 个 ID 匹配，3 个受广告流程限制，1 个选中 AAC。前向定位首次请求在代理 CONNECT 被拒绝，媒体 HTTP 未建立 | 0 个有效 Range，无解码和输出。测试退出码 2 |
+| 免费账号 | 设备日志与安装摘要确认的是 E。F 未连接已授权的真机 | 登录后音源、完整曲目、拖动及后台播放 |
+| Premium | 没有使用真实会员账号 | 会员曲目、音质和设备播放均未验证 |
+
+SG 仅使用独立临时副本复核旧 E 构建，随后清除了本次临时目录。此前 SG 的人机验证记录不能证明端侧播放可行或不可行。本轮没有向测试环境导入用户会话。没有验证 Android 真机出声、后台、连续切歌、暂停恢复、网络切换或播放中的续址，也没有在其他平台插件上实机回归。
+
 ## 真机 E 的交付故障
 
 Android 导出中记录的宿主为 `0.1.7-beta.3 (10)`、`2834483ac051`。只读的本地仓库与远端提交查询均未取得该对象，GitHub API 返回 422。宿主检查以 `db4752722bea` 为参照。插件 SHA-256 由用户从真机提供，日志本身没有这个值。

@@ -22,7 +22,7 @@
 
 ## 安装与更新
 
-- [候选 F 构建目录](candidates/)提供单独命名的测试包、`receipt.json` 和压缩包校验值。请核对插件详情中的 `F-` 短提交号及安装内容摘要。仓库根目录保留 D 的历史文件，不要从那里安装或订阅本分支。
+- [下载真机候选 F · c00d5be7fb1d](candidates/1.2.7-F-c00d5be7fb1d/youtube-music-1.2.7-F-c00d5be7fb1d.codaplugin) · [三个 SHA-256](candidates/1.2.7-F-c00d5be7fb1d/receipt.json) · [压缩包校验](candidates/1.2.7-F-c00d5be7fb1d/SHA256SUMS) · [源码提交](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/c00d5be7fb1d3cfdb148ae515dc21af63a594838)。Android 插件详情中的安装摘要应以 `f2163d21bc1e` 开头。仓库根目录保留 D 的历史文件，不要从那里安装或订阅本分支。
 - [下载稳定版 1.2.6](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
@@ -83,7 +83,7 @@ npm test
 
 `npm run build` 构建常规包和手动导入版。`npm test` 额外构建独立的[桌面实验入口](tools/oauth-desktop/README.md)做隔离检查。运行全部媒体测试和双引擎测试需要 FFmpeg，含 AAC、Opus 与 MPEG-4 编码器。测试媒体在本地生成。
 
-**复现候选**　检出 `receipt.json` 中的 `sourceCommit`，在干净工作树执行下列命令。候选版本、文件名和脚本包含相同的源码提交标识。`YTM_PACKAGE` 可用于双引擎和联网测试，指定要执行的压缩包。候选构建不生成订阅条目。
+**复现候选**　检出 `receipt.json` 中的 `sourceCommit`，在干净工作树执行下列命令。请在独立目录中构建，以便与已安装包逐项比对。候选版本、文件名和脚本包含相同的源码提交标识。`YTM_PACKAGE` 可用于双引擎和联网测试，指定要执行的压缩包。候选构建不生成订阅条目。
 
 ```sh
 npm ci

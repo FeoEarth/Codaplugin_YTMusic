@@ -1,0 +1,10 @@
+{
+  "file": "youtube-music-1.2.7-F-c00d5be7fb1d.codaplugin",
+  "id": "youtube-music",
+  "version": "1.2.7-f.c00d5be7fb1d",
+  "sourceCommit": "c00d5be7fb1d3cfdb148ae515dc21af63a594838",
+  "main": "index.js",
+  "archiveSha256": "b9c368355087e9b45f3ff57d8ed27f7224019af4d723da05c709ce056c07d3d3",
+  "installedSha256": "f2163d21bc1e32a276d6005f12642b719eb278ab9d4a2e7a511fc55355069703",
+  "entrySha256": "82a91b4a222cbbad0b019c653b9703a52c094a35a5eff435cd6f7608ff787ff3"
+}
