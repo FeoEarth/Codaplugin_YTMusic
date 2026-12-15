@@ -1,20 +1,20 @@
 # YouTube Music for Coda
 
-独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选 H**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
+独立的第三方平台插件，适配 iOS、iPadOS、macOS 上的 Coda 和 Android 兼容宿主。本分支为 **1.2.7 真机候选 I**，稳定版仍是 **1.2.6**，采用 Coda 插件格式 1，最低宿主协议版本 0.1.7。使用 TypeScript 开发，安装包只有一个 CommonJS 入口。运行时只需宿主提供的 JavaScriptCore 或 QuickJS 与 Coda API。
 
-**原生播放尚未通过真机验收。** 候选 H 在选轨时同时处理媒体签名 `s` 和符合当前播放器版本的未签名 `n` 参数。H 延续 G 的处理，会略过与跳过控件一一对应的独立广告素材。只有服务明确允许纯音频且原视频文件的签名覆盖身份、格式和有效期，才继续这条路径。优先选原视频的独立 AAC 或 Opus。服务明确允许纯音频时，会检查备用 MP4 的真实音轨表。仅确认单条 AAC 且没有视频轨才交给宿主。复合音视频、必须处理广告的内容、HLS 和 SABR 仍无法在现有播放器里交付。[原生播放和宿主范围](NATIVE_PLAYBACK.md) · [验证记录](VERIFICATION.md)
+**原生播放尚未通过真机验收。** 候选 I 修复了媒体请求遇到 HTTP 302 就中止的问题。它只跟随已核对原文件和音轨的 HTTPS 媒体重定向，交付最后通过检查的地址。同档优先选择有大小及时长信息的独立 AAC，保留 Opus。插件沿用 H 的媒体签名与 `n` 处理，会略过与跳过控件一一对应的独立广告素材。只有服务明确允许纯音频且原视频文件的签名覆盖身份、格式和有效期，才继续这条路径。服务明确允许纯音频时，会检查备用 MP4 的真实音轨表。仅确认单条 AAC 且没有视频轨才交给宿主。复合音视频、必须处理广告的内容、HLS 和 SABR 仍无法在现有播放器里交付。[原生播放和宿主范围](NATIVE_PLAYBACK.md) · [验证记录](VERIFICATION.md)
 
 **登录**　选择 YouTube Music → 网页登录，直接进入官方页面。无需选文件或配置客户端。iPhone、iPad 和 Mac 在回到 YouTube Music 后点「完成」。Android 在音乐网页点「登录」，完成验证后自动继续。[登录指南](LOGIN.md)
 
 **Android 升级后登录报 `744`**　点「前往权限管理」→ 展开「高级网络设置」→ 在「网络权限」中单独开启 `www.youtube.com` → 点页顶「保存更改」→ 重新网页登录。保留原有域名授权，无需全部允许或重新安装。若已开启仍报错，请[检查对应的 HTTPS 地址授权](LOGIN.md#android-登录报-744)。
 
-**Android 安装候选 H**　可用本地文件覆盖安装。打开插件「权限管理」→「高级网络设置」→「网络权限」，检查 `*.googlevideo.com`，未授权时单独开启并「保存更改」。原有登录和播放授权保持不变，无需开启「所有公网域名」。`936` 表示此项读取被宿主拦截。`937` 表示服务器拒绝媒体请求，扩大域名权限无法解决。
+**Android 安装候选 I**　可用本地文件覆盖安装。打开插件「权限管理」→「高级网络设置」→「网络权限」，检查 `*.googlevideo.com`，未授权时单独开启并「保存更改」。原有登录和播放授权保持不变，无需开启「所有公网域名」。`936` 表示此项读取被宿主拦截。`937` 表示服务器拒绝媒体请求，扩大域名权限无法解决。
 
 **播放公开视频**　在 YouTube Music 的歌曲搜索中输入 `video: 关键词`，或粘贴 YouTube Music、YouTube 的 `watch` 链接或 `youtu.be` 分享链接。直接选择对应版本。一般歌曲搜索保留原有排序。
 
 **遇到 `913`**　YouTube 明确要求人机、年龄或内容验证。支持在取流时打开验证窗口的 Android 宿主可以显示对应的官方页面。完成后按「已完成验证，重新检查」。插件只用原会话重查一次。网页独立登录不会替换插件账号。宿主若拒绝打开，可在 Coda 的 YouTube Music 账号页重新网页登录，或用官方播放器。验证结果未必能跨会话生效。
 
-**播放受限时**　请保留提示开头的编号、`H-` 构建号和路径摘要。路径中单独的 `S` 表示已分离广告素材，`N` 表示已处理选中文件的 `n`。`922` 表示签名仍未解决。`923` 表示遇到广告流程且候选有待处理的签名，此时尚未尝试还原。`937` 表示媒体请求被拒绝。出现 403 时请保留提示开头和本次取流业务码，无法仅凭这一个状态确认平台拒绝的原因。播放失败不会自动换视频、打开外部播放器或要求在搜索框输入指令。[播放说明](PLAYBACK.md) · [诊断表](DIAGNOSTICS.md#播放与音质)
+**播放受限时**　请保留提示开头的编号、`I-` 构建号和路径摘要。路径中单独的 `S` 表示已分离广告素材，`N` 表示已处理选中文件的 `n`。`D` 后面的数字表示跟随的媒体重定向次数。`948` 表示目标无法核实、发生循环或超过三跳。`922` 表示签名仍未解决。`923` 表示遇到广告流程且候选有待处理的签名，此时尚未尝试还原。`937` 表示媒体请求被拒绝。出现 403 时请保留提示开头和本次取流业务码，无法仅凭这一个状态确认平台拒绝的原因。播放失败不会自动换视频、打开外部播放器或要求在搜索框输入指令。[播放说明](PLAYBACK.md) · [诊断表](DIAGNOSTICS.md#播放与音质)
 
 **解析网站与播放器**　[对照 cobalt、Piped 和 Invidious](PLAYBACK.md#解析网站的交付方式)。插件不会向公共解析服务提交歌曲、账号或媒体地址。
 
@@ -22,7 +22,7 @@
 
 ## 安装与更新
 
-- [下载真机候选 H · a1eceb73f72d](candidates/1.2.7-H-a1eceb73f72d/youtube-music-1.2.7-H-a1eceb73f72d.codaplugin) · [三个 SHA-256](candidates/1.2.7-H-a1eceb73f72d/receipt.json) · [压缩包校验](candidates/1.2.7-H-a1eceb73f72d/SHA256SUMS) · [源码提交](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/a1eceb73f72d32b53e4f6823d581d6e75b11905f)。Android 插件详情中的安装摘要应以 `43eb2cfaa150` 开头。仓库根目录保留 D 的历史文件，不要从那里安装或订阅本分支。
+- [下载真机候选 I · cccd8dc6380a](candidates/1.2.7-I-cccd8dc6380a/youtube-music-1.2.7-I-cccd8dc6380a.codaplugin) · [三个 SHA-256](candidates/1.2.7-I-cccd8dc6380a/receipt.json) · [压缩包校验](candidates/1.2.7-I-cccd8dc6380a/SHA256SUMS) · [源码提交](https://github.com/FeoEarth/Codaplugin_YTMusic/tree/cccd8dc6380a80707215d4596a622f945450f929)。Android 插件详情中的安装摘要应以 `0d5384f47e02` 开头。仓库根目录保留 D 的历史文件，不要从那里安装或订阅本分支。
 - [下载稳定版 1.2.6](https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/v1.2.6/youtube-music.codaplugin)，在 Coda 的插件设置中从本地文件安装。
 - 持续订阅时，将下面的地址加入「设置 → 插件 → 插件源」。选择 YouTube Music，核对作者、域名及权限后启用。
 
@@ -51,7 +51,7 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 
 沿用 1.0.0 至 1.2.6 的会话格式和验证流程。候选 C 仅为 Android 媒体检查新增 `*.googlevideo.com`。Android 从更早版本升级时，已有的 `youtube.com` 授权不会覆盖 `www.youtube.com`。后者只用于查询当前频道列表。当前频道没有公开句柄时，插件会核对平台明确选中的身份。Android 登录失败时，查看导出记录中的[三位业务码](DIAGNOSTICS.md)即可定位失败阶段。Google 可能限制嵌入式网页登录。需要时可查看[高级备用方案](advanced/README.md)。请勿分享 Cookie、令牌、账号信息、原始网络记录或完整播放链接。
 
-只在媒体子域使用通配符。不申请全网权限、插件存储或独立密钥槽。网络请求拒绝重定向，关闭共享 Cookie 罐。诊断只使用固定阶段、错误类别、状态码以及白名单内的结构名称、数量与布尔值。参见[故障排查](LOGIN.md)和[宿主协议限制](HOST_LIMITS.md)。
+只在媒体子域使用通配符。不申请全网权限、插件存储或独立密钥槽。共享 Cookie 罐始终关闭。仅匿名媒体 GET 可以逐跳核验并跟随同一文件的重定向。账号和 API 请求拒绝重定向。诊断只使用固定阶段、错误类别、状态码以及白名单内的结构名称、数量与布尔值。参见[故障排查](LOGIN.md)和[宿主协议限制](HOST_LIMITS.md)。
 
 | 授权域名 | 用途 |
 | --- | --- |
@@ -60,7 +60,7 @@ https://raw.githubusercontent.com/FeoEarth/Codaplugin_YTMusic/main/index.json
 | `www.youtube.com` | 仅供已确认适用于 YouTube 父域的会话查询 `account/accounts_list`。按此域单独签名，禁止重定向 |
 | `youtube.com` | Android 隔离网页向插件交付 YouTube 父域 Cookie 时需要精确授权 |
 | `oauth2.googleapis.com` | 仅用于刷新和撤销 1.1.0 保存的 macOS OAuth 授权 |
-| `*.googlevideo.com` | Android 仅检查选中音轨的 HTTPS `/videoplayback` 地址，请求前 4 KiB，不携带账号凭据 |
+| `*.googlevideo.com` | 只读取已选中音轨的 HTTPS `/videoplayback` 地址，首段 4 KiB，必要时补读 MP4 初始化区至 128 KiB。每次检查域名授权，不携带账号凭据 |
 | `s.youtube.com` | 平台返回的播放记录路径，禁用 Cookie 和授权头 |
 
 完整音频和图片由宿主加载。Android 交付前检查同一媒体地址的起始字节、容器和长度。缺少文件大小时可从有效的 `Content-Range` 读取总长度。先核对原声或默认音轨，格式回退再次核对音轨 ID、语言、音轨类型、动态范围和档位。检查通过不保证能解码或拖动。Apple 端仅交付经过地址与授权检查的 AAC。可读取 `signatureCipher`、`signature_cipher` 或 `cipher` 内已完成的签名。对于与内置播放器版本匹配的 `s` 封装，插件只在播放状态、视频、音轨、广告、许可证和签名覆盖字段检查通过后尝试本地还原。遇到未知布局仍会拒绝交付。插件不执行远程脚本。[分离广告素材](PLAYBACK.md#分开处理广告素材和原曲)时不会模拟观看、点击或广告完成。Apple 和 Android 都会对需要确认的备用 MP4 进行匿名、限量的结构检查。
@@ -90,7 +90,7 @@ npm ci
 npm test
 npm run build:candidate
 (cd dist/candidate && sha256sum --check SHA256SUMS)
-export YTM_PACKAGE="$(find dist/candidate -name "*-H-$(git rev-parse --short=12 HEAD).codaplugin" -print -quit)"
+export YTM_PACKAGE="$(find dist/candidate -name "*-I-$(git rev-parse --short=12 HEAD).codaplugin" -print -quit)"
 node scripts/package-id.mjs "$YTM_PACKAGE"
 node --test test/package-path.test.mjs test/playback-proof.test.mjs
 ```
